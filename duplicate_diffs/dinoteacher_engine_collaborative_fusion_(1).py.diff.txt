@@ -1,0 +1,81 @@
+﻿Line 45
+  BASE:     class_mode: str = "soft",
+  COPY: ) -> FusedDetection:
+Line 46
+  BASE:     class_discrepancy_eps: float = 0.15,
+  COPY:     expert_probs = _normalize_probs(expert_probs)
+Line 47
+  BASE: ) -> FusedDetection:
+  COPY:     teacher_probs = _normalize_probs(teacher_probs)
+Line 48
+  BASE:     # Confidence must be read from the RAW probs before normalization: the
+  COPY:     expert_score, expert_cls = expert_probs.max(dim=-1)
+Line 49
+  BASE:     # pipeline stores one-hot * score rows, which normalization would collapse
+  COPY:     teacher_score, teacher_cls = teacher_probs.max(dim=-1)
+Line 50
+  BASE:     # to a constant 1.0 and silently disable the confidence term of the weight.
+  COPY: 
+Line 51
+  BASE:     expert_score, expert_cls = expert_probs.float().max(dim=-1)
+  COPY:     expert_weight = _fusion_weight(expert_score, expert_quality, alpha, beta)
+Line 52
+  BASE:     teacher_score, teacher_cls = teacher_probs.float().max(dim=-1)
+  COPY:     teacher_weight = _fusion_weight(teacher_score, teacher_quality, alpha, beta)
+Line 53
+  BASE:     expert_probs = _normalize_probs(expert_probs)
+  COPY:     denom = (expert_weight + teacher_weight).clamp(min=1e-6)
+Line 54
+  BASE:     teacher_probs = _normalize_probs(teacher_probs)
+  COPY: 
+Line 55
+  BASE: 
+  COPY:     fused_box = (expert_weight * expert_box.float() + teacher_weight * teacher_box.float()) / denom
+Line 56
+  BASE:     expert_weight = _fusion_weight(expert_score, expert_quality, alpha, beta)
+  COPY:     fused_probs = _normalize_probs(expert_weight * expert_probs + teacher_weight * teacher_probs)
+Line 57
+  BASE:     teacher_weight = _fusion_weight(teacher_score, teacher_quality, alpha, beta)
+  COPY:     fused_score, fused_cls = fused_probs.max(dim=-1)
+Line 58
+  BASE:     denom = (expert_weight + teacher_weight).clamp(min=1e-6)
+  COPY:     fused_quality = (expert_quality.float() * expert_weight + teacher_quality.float() * teacher_weight) / denom
+Line 60
+  BASE:     fused_box = (expert_weight * expert_box.float() + teacher_weight * teacher_box.float()) / denom
+  COPY:     is_inconsistent = expert_cls != teacher_cls
+Line 61
+  BASE:     fused_probs = _normalize_probs(expert_weight * expert_probs + teacher_weight * teacher_probs)
+  COPY:     soft_probs = fused_probs if use_soft_label and is_inconsistent else None
+Line 62
+  BASE:     fused_cls = fused_probs.max(dim=-1).indices
+  COPY:     return FusedDetection(
+Line 63
+  BASE:     # Fused confidence is the weighted mean of the two RAW confidences, so it
+  COPY:         box=fused_box,
+Line 64
+  BASE:     # stays comparable with the unilateral thresholds.
+  COPY:         hard_class=fused_cls.long(),
+Line 65
+  BASE:     fused_score = (expert_weight * expert_score + teacher_weight * teacher_score) / denom
+  COPY:         score=fused_score,
+Line 66
+  BASE:     fused_quality = (expert_quality.float() * expert_weight + teacher_quality.float() * teacher_weight) / denom
+  COPY:         quality=fused_quality,
+Line 67
+  BASE: 
+  COPY:         soft_probs=soft_probs,
+Line 68
+  BASE:     is_inconsistent = expert_cls != teacher_cls
+  COPY:     )
+Line 69
+  BASE:     if is_inconsistent and class_mode == "epsilon":
+  COPY: 
+Line 70
+  BASE:         # Paper Eq. (6): follow the teacher only when its confidence exceeds the
+  COPY: 
+Line 71
+  BASE:         # expert's by the discrepancy threshold epsilon, otherwise use the expert.
+  COPY: def _instance_probs(instances: Instances) -> torch.Tensor:
+Line 72
+  BASE:         if (teacher_score - expert_score).item() >= class_discrepancy_eps:
+  COPY:     if instances.has("class_probs"):

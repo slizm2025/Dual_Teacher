@@ -1,0 +1,81 @@
+﻿Line 80
+  BASE:     # Class decision for matched-but-inconsistent detections:
+  COPY:     _C.SEMISUPNET.COLLAB_JITTER_QUALITY = False
+Line 81
+  BASE:     #   "soft"    - fuse class distributions and train with a soft label (ours)
+  COPY:     _C.SEMISUPNET.COLLAB_JITTER_NUM = 5
+Line 82
+  BASE:     #   "epsilon" - paper Eq.(6): teacher class iff teacher_score - expert_score >= eps
+  COPY:     _C.SEMISUPNET.COLLAB_JITTER_TOPK = 30
+Line 83
+  BASE:     _C.SEMISUPNET.COLLAB_CLASS_MODE = "soft"
+  COPY:     _C.SEMISUPNET.COLLAB_JITTER_POS_SIGMA = 0.06
+Line 84
+  BASE:     _C.SEMISUPNET.COLLAB_CLASS_DISCREPANCY_EPS = 0.15
+  COPY:     _C.SEMISUPNET.COLLAB_JITTER_SCALE_SIGMA = 0.06
+Line 85
+  BASE:     # Minimum fused confidence for matched expert-teacher pairs. Lower than
+  COPY: 
+Line 86
+  BASE:     # BBOX_THRESHOLD on purpose: cross-model agreement lowers the bar, but
+  COPY:     # DINO ViT Backbone
+Line 87
+  BASE:     # pairs of two weak detections are still rejected.
+  COPY:     _C.SEMISUPNET.DINO_BBONE_MODEL = "dinov2_vitl14"
+Line 88
+  BASE:     _C.SEMISUPNET.COLLAB_MATCHED_SCORE_THRESHOLD = 0.5
+  COPY:     _C.SEMISUPNET.DINO_BBONE_LR_SCALE = 0.0     # 0.0 = frozen backbone
+Line 89
+  BASE:     _C.SEMISUPNET.COLLAB_JITTER_QUALITY = False
+  COPY:     _C.SEMISUPNET.DINO_BBONE_HUB_DIR = ""
+Line 90
+  BASE:     _C.SEMISUPNET.COLLAB_JITTER_NUM = 5
+  COPY:     _C.SEMISUPNET.DINO_BBONE_HUB_MODEL = ""
+Line 91
+  BASE:     _C.SEMISUPNET.COLLAB_JITTER_TOPK = 30
+  COPY:     _C.SEMISUPNET.DINO_BBONE_WEIGHTS = ""
+Line 92
+  BASE:     _C.SEMISUPNET.COLLAB_JITTER_POS_SIGMA = 0.06
+  COPY:     _C.SEMISUPNET.DINO_BBONE_EMBED_DIM = 1280
+Line 93
+  BASE:     _C.SEMISUPNET.COLLAB_JITTER_SCALE_SIGMA = 0.06
+  COPY:     _C.SEMISUPNET.DINO_BBONE_PATCH_SIZE = 16
+Line 94
+  BASE: 
+  COPY: <EOF>
+Line 95
+  BASE:     # Expert-Teacher Joint Consolidating (ETJC, paper Sec. 4.3)
+  COPY: <EOF>
+Line 96
+  BASE:     _C.SEMISUPNET.ETJC_ENABLE = False
+  COPY: <EOF>
+Line 97
+  BASE:     _C.SEMISUPNET.ETJC_PROTO_DIM = 128
+  COPY: <EOF>
+Line 98
+  BASE:     _C.SEMISUPNET.ETJC_PROTO_HIDDEN_DIM = 256
+  COPY: <EOF>
+Line 99
+  BASE:     _C.SEMISUPNET.ETJC_PROTO_MOMENTUM = 0.999
+  COPY: <EOF>
+Line 100
+  BASE:     # Iteration to start the prototype alignment losses (paper: 25000)
+  COPY: <EOF>
+Line 101
+  BASE:     _C.SEMISUPNET.ETJC_START_ITER = 25000
+  COPY: <EOF>
+Line 102
+  BASE:     # Expert prototypes accumulate online (from expert pseudo boxes) until this
+  COPY: <EOF>
+Line 103
+  BASE:     # iteration, then freeze as the fixed alignment target (paper: frozen from
+  COPY: <EOF>
+Line 104
+  BASE:     # 20000-th iteration; here they warm up during mutual learning).
+  COPY: <EOF>
+Line 105
+  BASE:     _C.SEMISUPNET.ETJC_EXPERT_FREEZE_ITER = 25000
+  COPY: <EOF>
+Line 106
+  BASE:     # Optional path to offline-extracted expert prototypes (torch.save'd dict
+  COPY: <EOF>

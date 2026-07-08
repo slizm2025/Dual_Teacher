@@ -1,0 +1,81 @@
+﻿Line 44
+  BASE: from dinoteacher.engine.prototype_align import (
+  COPY: 
+Line 45
+  BASE:     PrototypeNetwork,
+  COPY: from adapteacher.engine.probe import OpenMatchTrainerProbe
+Line 46
+  BASE:     PrototypeBank,
+  COPY: import copy
+Line 47
+  BASE:     batch_class_prototypes,
+  COPY: import pickle
+Line 48
+  BASE:     prototype_alignment_loss,
+  COPY: 
+Line 49
+  BASE: )
+  COPY: # DINO Teacher model initialization and trainer. Based on ATeacherTrainer from Adaptive Teacher
+Line 50
+  BASE: 
+  COPY: class DINOTeacherTrainer(DefaultTrainer):
+Line 51
+  BASE: from adapteacher.engine.probe import OpenMatchTrainerProbe
+  COPY:     def __init__(self, cfg, wandb_run=None):
+Line 52
+  BASE: import copy
+  COPY:         """
+Line 53
+  BASE: import pickle
+  COPY:         Args:
+Line 54
+  BASE: 
+  COPY:             cfg (CfgNode):
+Line 55
+  BASE: # DINO Teacher model initialization and trainer. Based on ATeacherTrainer from Adaptive Teacher
+  COPY:             wandb_run (wandb.run): wandb run for logging
+Line 56
+  BASE: class DINOTeacherTrainer(DefaultTrainer):
+  COPY:         """
+Line 57
+  BASE:     def __init__(self, cfg, wandb_run=None):
+  COPY:         cfg = DefaultTrainer.auto_scale_workers(cfg, comm.get_world_size())
+Line 58
+  BASE:         """
+  COPY:         data_loader = self.build_train_loader(cfg)
+Line 59
+  BASE:         Args:
+  COPY: 
+Line 60
+  BASE:             cfg (CfgNode):
+  COPY:         # create an student model
+Line 61
+  BASE:             wandb_run (wandb.run): wandb run for logging
+  COPY:         model = self.build_model(cfg)
+Line 62
+  BASE:         """
+  COPY:         optimizer = self.build_optimizer(cfg, model)
+Line 63
+  BASE:         cfg = DefaultTrainer.auto_scale_workers(cfg, comm.get_world_size())
+  COPY: 
+Line 64
+  BASE:         data_loader = self.build_train_loader(cfg)
+  COPY:         # Adaptive Teacher specific domain invariance
+Line 65
+  BASE: 
+  COPY:         self.use_adversarial_invariance = cfg.SEMISUPNET.DIS_LOSS_WEIGHT > 0
+Line 66
+  BASE:         # create an student model
+  COPY:         self.branch = 'supervised'
+Line 67
+  BASE:         model = self.build_model(cfg)
+  COPY:         if cfg.SEMISUPNET.USE_FEATURE_ALIGN:
+Line 68
+  BASE: 
+  COPY:             # If DINO alignment is used, add the model
+Line 69
+  BASE:         # ETJC (paper Sec. 4.3): attach the student prototype network before the
+  COPY:             self.align_layer = cfg.SEMISUPNET.FEATURE_ALIGN_LAYER
+Line 70
+  BASE:         # optimizer is built so its parameters are actually trained.
+  COPY:             self.use_feature_align = True

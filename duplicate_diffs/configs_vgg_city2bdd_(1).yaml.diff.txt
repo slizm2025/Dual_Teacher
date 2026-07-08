@@ -1,0 +1,78 @@
+﻿Line 77
+  BASE:   COLLAB_CLASS_MODE: "soft"  # "epsilon" reproduces paper Eq.(6) with eps below
+  COPY:   COLLAB_JITTER_QUALITY: False
+Line 78
+  BASE:   COLLAB_CLASS_DISCREPANCY_EPS: 0.15
+  COPY:   COLLAB_JITTER_NUM: 5
+Line 79
+  BASE:   COLLAB_MATCHED_SCORE_THRESHOLD: 0.5
+  COPY:   COLLAB_JITTER_TOPK: 30
+Line 80
+  BASE:   # Quality-aware fusion: estimate box quality for BOTH expert and teacher
+  COPY:   COLLAB_JITTER_POS_SIGMA: 0.06
+Line 81
+  BASE:   # detections via jitter-refinement IoU, used in score^alpha * quality^beta
+  COPY:   COLLAB_JITTER_SCALE_SIGMA: 0.06
+Line 82
+  BASE:   COLLAB_JITTER_QUALITY: True
+  COPY:   DINO_PATCH_SIZE: 14
+Line 83
+  BASE:   COLLAB_JITTER_NUM: 5
+  COPY: TEST:
+Line 84
+  BASE:   COLLAB_JITTER_TOPK: 30
+  COPY:   EVAL_PERIOD: 5000
+Line 85
+  BASE:   COLLAB_JITTER_POS_SIGMA: 0.06
+  COPY: 
+Line 86
+  BASE:   COLLAB_JITTER_SCALE_SIGMA: 0.06
+  COPY: 
+Line 87
+  BASE:   # ETJC prototype alignment (paper Sec. 4.3)
+  COPY: <EOF>
+Line 88
+  BASE:   ETJC_ENABLE: True
+  COPY: <EOF>
+Line 89
+  BASE:   ETJC_PROTO_DIM: 128
+  COPY: <EOF>
+Line 90
+  BASE:   ETJC_PROTO_HIDDEN_DIM: 256
+  COPY: <EOF>
+Line 91
+  BASE:   ETJC_PROTO_MOMENTUM: 0.999
+  COPY: <EOF>
+Line 92
+  BASE:   ETJC_START_ITER: 25000
+  COPY: <EOF>
+Line 93
+  BASE:   ETJC_EXPERT_FREEZE_ITER: 25000
+  COPY: <EOF>
+Line 94
+  BASE:   ETJC_EXPERT_PROTOTYPES: ""
+  COPY: <EOF>
+Line 95
+  BASE:   ETJC_LOSS_WEIGHT_ES: 1.0
+  COPY: <EOF>
+Line 96
+  BASE:   ETJC_LOSS_WEIGHT_TS: 1.0
+  COPY: <EOF>
+Line 97
+  BASE:   ETJC_LOSS_WEIGHT_CD: 1.0
+  COPY: <EOF>
+Line 98
+  BASE:   DINO_PATCH_SIZE: 14
+  COPY: <EOF>
+Line 99
+  BASE: TEST:
+  COPY: <EOF>
+Line 100
+  BASE:   EVAL_PERIOD: 5000
+  COPY: <EOF>
+Line 101
+  BASE: 
+  COPY: <EOF>
+Line 102
+  BASE: 
+  COPY: <EOF>

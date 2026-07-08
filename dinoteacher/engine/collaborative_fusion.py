@@ -1,0 +1,255 @@
+from dataclasses import dataclass
+from typing import Optional
+
+import torch
+
+try:
+    from detectron2.structures import Boxes, Instances, pairwise_iou
+except ImportError:  # Allows pure fusion tests on machines without Detectron2.
+    Boxes = None
+    Instances = None
+    pairwise_iou = None
+
+
+@dataclass
+class FusedDetection:
+    box: torch.Tensor
+    hard_class: torch.Tensor
+    score: torch.Tensor
+    quality: torch.Tensor
+    soft_probs: Optional[torch.Tensor]
+
+
+def _normalize_probs(probs: torch.Tensor, eps: float = 1e-12) -> torch.Tensor:
+    probs = probs.float()
+    denom = probs.sum(dim=-1, keepdim=True).clamp(min=eps)
+    return probs / denom
+
+
+def _fusion_weight(score: torch.Tensor, quality: torch.Tensor, alpha: float, beta: float) -> torch.Tensor:
+    score = score.float().clamp(min=1e-6)
+    quality = quality.float().clamp(min=1e-6)
+    return score.pow(alpha) * quality.pow(beta)
+
+
+def fuse_matched_pair(
+    expert_box: torch.Tensor,
+    teacher_box: torch.Tensor,
+    expert_probs: torch.Tensor,
+    teacher_probs: torch.Tensor,
+    expert_quality: torch.Tensor,
+    teacher_quality: torch.Tensor,
+    alpha: float = 1.0,
+    beta: float = 1.0,
+    use_soft_label: bool = True,
+    class_mode: str = "soft",
+    class_discrepancy_eps: float = 0.15,
+) -> FusedDetection:
+    # Confidence must be read from the RAW probs before normalization: the
+    # pipeline stores one-hot * score rows, which normalization would collapse
+    # to a constant 1.0 and silently disable the confidence term of the weight.
+    expert_score, expert_cls = expert_probs.float().max(dim=-1)
+    teacher_score, teacher_cls = teacher_probs.float().max(dim=-1)
+    expert_probs = _normalize_probs(expert_probs)
+    teacher_probs = _normalize_probs(teacher_probs)
+
+    expert_weight = _fusion_weight(expert_score, expert_quality, alpha, beta)
+    teacher_weight = _fusion_weight(teacher_score, teacher_quality, alpha, beta)
+    denom = (expert_weight + teacher_weight).clamp(min=1e-6)
+
+    fused_box = (expert_weight * expert_box.float() + teacher_weight * teacher_box.float()) / denom
+    fused_probs = _normalize_probs(expert_weight * expert_probs + teacher_weight * teacher_probs)
+    fused_cls = fused_probs.max(dim=-1).indices
+    # Fused confidence is the weighted mean of the two RAW confidences, so it
+    # stays comparable with the unilateral thresholds.
+    fused_score = (expert_weight * expert_score + teacher_weight * teacher_score) / denom
+    fused_quality = (expert_quality.float() * expert_weight + teacher_quality.float() * teacher_weight) / denom
+
+    is_inconsistent = expert_cls != teacher_cls
+    if is_inconsistent and class_mode == "epsilon":
+        # Paper Eq. (6): follow the teacher only when its confidence exceeds the
+        # expert's by the discrepancy threshold epsilon, otherwise use the expert.
+        if (teacher_score - expert_score).item() >= class_discrepancy_eps:
+            fused_cls, fused_score = teacher_cls, teacher_score
+        else:
+            fused_cls, fused_score = expert_cls, expert_score
+        soft_probs = None
+    else:
+        soft_probs = fused_probs if use_soft_label and is_inconsistent else None
+    return FusedDetection(
+        box=fused_box,
+        hard_class=fused_cls.long(),
+        score=fused_score,
+        quality=fused_quality,
+        soft_probs=soft_probs,
+    )
+
+
+def _instance_probs(instances: Instances) -> torch.Tensor:
+    if instances.has("class_probs"):
+        return instances.class_probs
+    if instances.has("gt_soft_classes"):
+        return instances.gt_soft_classes
+
+    classes = instances.pred_classes if instances.has("pred_classes") else instances.gt_classes
+    scores = instances.scores if instances.has("scores") else instances.gt_scores
+    num_classes = int(classes.max().item()) + 1 if len(classes) else 0
+    probs = scores.new_zeros((len(classes), num_classes))
+    if len(classes):
+        probs[torch.arange(len(classes), device=classes.device), classes] = scores
+    return probs
+
+
+def _instance_boxes(instances: Instances) -> torch.Tensor:
+    if instances.has("pred_boxes"):
+        return instances.pred_boxes.tensor
+    return instances.gt_boxes.tensor
+
+
+def _instance_scores(instances: Instances) -> torch.Tensor:
+    if instances.has("scores"):
+        return instances.scores
+    if instances.has("gt_scores"):
+        return instances.gt_scores
+    return _instance_probs(instances).max(dim=1).values
+
+
+def _instance_classes(instances: Instances) -> torch.Tensor:
+    if instances.has("pred_classes"):
+        return instances.pred_classes
+    return instances.gt_classes
+
+
+def _instance_quality(instances: Instances) -> torch.Tensor:
+    if instances.has("box_quality"):
+        return instances.box_quality
+    if instances.has("gt_quality"):
+        return instances.gt_quality
+    return _instance_scores(instances).new_ones(len(instances))
+
+
+def build_collaborative_pseudo_labels(
+    expert: Instances,
+    teacher: Instances,
+    iou_threshold: float = 0.5,
+    base_threshold: float = 0.8,
+    teacher_unilateral_threshold: float = 1.0,
+    alpha: float = 1.0,
+    beta: float = 1.0,
+    soft_inconsistent: bool = True,
+    class_mode: str = "soft",
+    class_discrepancy_eps: float = 0.15,
+    num_classes: Optional[int] = None,
+    matched_score_threshold: float = 0.0,
+) -> Instances:
+    if Boxes is None or Instances is None or pairwise_iou is None:
+        raise ImportError("Detectron2 is required to build collaborative pseudo labels.")
+
+    image_shape = expert.image_size
+    device = _instance_boxes(expert).device if len(expert) else _instance_boxes(teacher).device
+    output = Instances(image_shape)
+
+    if len(expert) == 0 and len(teacher) == 0:
+        output.gt_boxes = Boxes(torch.empty((0, 4), device=device))
+        output.gt_classes = torch.empty((0,), dtype=torch.long, device=device)
+        output.gt_scores = torch.empty((0,), device=device)
+        output.gt_quality = torch.empty((0,), device=device)
+        output.gt_is_soft = torch.empty((0,), dtype=torch.bool, device=device)
+        output.gt_soft_classes = torch.empty((0, num_classes or 0), device=device)
+        return output
+
+    expert_boxes = _instance_boxes(expert)
+    teacher_boxes = _instance_boxes(teacher)
+    expert_probs = _instance_probs(expert)
+    teacher_probs = _instance_probs(teacher)
+    expert_scores = _instance_scores(expert)
+    teacher_scores = _instance_scores(teacher)
+    expert_classes = _instance_classes(expert)
+    teacher_classes = _instance_classes(teacher)
+    expert_quality = _instance_quality(expert)
+    teacher_quality = _instance_quality(teacher)
+
+    matched_expert = set()
+    matched_teacher = set()
+    fused = []
+    if len(expert) and len(teacher):
+        ious = pairwise_iou(Boxes(expert_boxes), Boxes(teacher_boxes))
+        candidates = torch.nonzero(ious >= iou_threshold, as_tuple=False)
+        if len(candidates):
+            order = torch.argsort(ious[candidates[:, 0], candidates[:, 1]], descending=True)
+            for idx in order.tolist():
+                expert_idx = int(candidates[idx, 0].item())
+                teacher_idx = int(candidates[idx, 1].item())
+                if expert_idx in matched_expert or teacher_idx in matched_teacher:
+                    continue
+                matched_expert.add(expert_idx)
+                matched_teacher.add(teacher_idx)
+                fused_det = fuse_matched_pair(
+                    expert_boxes[expert_idx],
+                    teacher_boxes[teacher_idx],
+                    expert_probs[expert_idx],
+                    teacher_probs[teacher_idx],
+                    expert_quality[expert_idx],
+                    teacher_quality[teacher_idx],
+                    alpha=alpha,
+                    beta=beta,
+                    use_soft_label=soft_inconsistent,
+                    class_mode=class_mode,
+                    class_discrepancy_eps=class_discrepancy_eps,
+                )
+                # Cross-model agreement lowers the confidence bar relative to
+                # the unilateral thresholds, but matched pairs of two weak
+                # detections must still be rejected.
+                if fused_det.score.item() >= matched_score_threshold:
+                    fused.append(fused_det)
+
+    boxes = [item.box for item in fused]
+    classes = [item.hard_class for item in fused]
+    scores = [item.score for item in fused]
+    qualities = [item.quality for item in fused]
+    is_soft = [torch.tensor(item.soft_probs is not None, device=device) for item in fused]
+    soft_probs = [item.soft_probs for item in fused]
+
+    for idx in range(len(expert)):
+        if idx in matched_expert or expert_scores[idx] <= base_threshold:
+            continue
+        boxes.append(expert_boxes[idx])
+        classes.append(expert_classes[idx])
+        scores.append(expert_scores[idx])
+        qualities.append(expert_quality[idx])
+        is_soft.append(torch.tensor(False, device=device))
+        soft_probs.append(None)
+
+    for idx in range(len(teacher)):
+        if idx in matched_teacher or teacher_scores[idx] < teacher_unilateral_threshold:
+            continue
+        boxes.append(teacher_boxes[idx])
+        classes.append(teacher_classes[idx])
+        scores.append(teacher_scores[idx])
+        qualities.append(teacher_quality[idx])
+        is_soft.append(torch.tensor(False, device=device))
+        soft_probs.append(None)
+
+    if boxes:
+        soft_width = max(num_classes or 0, expert_probs.shape[1], teacher_probs.shape[1])
+        output.gt_boxes = Boxes(torch.stack(boxes))
+        output.gt_classes = torch.stack(classes).long()
+        output.gt_scores = torch.stack(scores)
+        output.gt_quality = torch.stack(qualities)
+        output.gt_is_soft = torch.stack(is_soft).bool()
+        dense_probs = output.gt_scores.new_zeros((len(boxes), soft_width))
+        for idx, prob in enumerate(soft_probs):
+            if prob is None:
+                dense_probs[idx, output.gt_classes[idx]] = output.gt_scores[idx]
+            else:
+                dense_probs[idx, : prob.numel()] = prob
+        output.gt_soft_classes = _normalize_probs(dense_probs)
+    else:
+        soft_width = max(num_classes or 0, expert_probs.shape[1], teacher_probs.shape[1])
+        output.gt_boxes = Boxes(torch.empty((0, 4), device=device))
+        output.gt_classes = torch.empty((0,), dtype=torch.long, device=device)
+        output.gt_scores = torch.empty((0,), device=device)
+        output.gt_quality = torch.empty((0,), device=device)
+        output.gt_is_soft = torch.empty((0,), dtype=torch.bool, device=device)
+        output.gt_soft_classes = torch.empty((0, soft_width), device=device)
+    return output

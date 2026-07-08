@@ -1,0 +1,172 @@
+﻿Duplicate cleanup report
+Root: C:\Users\33231\Desktop\Dual_Teacher
+Scanned copy-suffix files: 144
+Deleted identical copies: 140
+Kept different copies: 4
+Kept no-base copies: 0
+
+=== Deleted identical copies ===
+configs\faster_rcnn_R101_cross_clipart (1).yaml  <= duplicate of  configs\faster_rcnn_R101_cross_clipart.yaml
+configs\faster_rcnn_R101_cross_clipart_b4 (1).yaml  <= duplicate of  configs\faster_rcnn_R101_cross_clipart_b4.yaml
+configs\faster_rcnn_R101_cross_water (1).yaml  <= duplicate of  configs\faster_rcnn_R101_cross_water.yaml
+configs\faster_rcnn_VGG_cross_city (1).yaml  <= duplicate of  configs\faster_rcnn_VGG_cross_city.yaml
+configs\test_config (1).yaml  <= duplicate of  configs\test_config.yaml
+configs\vgg_city2bdd_test (1).yaml  <= duplicate of  configs\vgg_city2bdd_test.yaml
+configs\vgg_city2fgcity (1).yaml  <= duplicate of  configs\vgg_city2fgcity.yaml
+configs\vit_labeller (1).yaml  <= duplicate of  configs\vit_labeller.yaml
+configs\vit_labeller_test (1).yaml  <= duplicate of  configs\vit_labeller_test.yaml
+dinoteacher\__init__ (1).py  <= duplicate of  dinoteacher\__init__.py
+dinoteacher\checkpoint\detection_checkpoint (1).py  <= duplicate of  dinoteacher\checkpoint\detection_checkpoint.py
+dinoteacher\checkpoint\__pycache__\detection_checkpoint.cpython-310 (1).pyc  <= duplicate of  dinoteacher\checkpoint\__pycache__\detection_checkpoint.cpython-310.pyc
+dinoteacher\data\dataset_mapper (1).py  <= duplicate of  dinoteacher\data\dataset_mapper.py
+dinoteacher\data\__init__ (1).py  <= duplicate of  dinoteacher\data\__init__.py
+dinoteacher\data\datasets\builtin (1).py  <= duplicate of  dinoteacher\data\datasets\builtin.py
+dinoteacher\data\datasets\dataset_loaders (1).py  <= duplicate of  dinoteacher\data\datasets\dataset_loaders.py
+dinoteacher\data\datasets\__pycache__\builtin.cpython-310 (1).pyc  <= duplicate of  dinoteacher\data\datasets\__pycache__\builtin.cpython-310.pyc
+dinoteacher\data\datasets\__pycache__\dataset_loaders.cpython-310 (1).pyc  <= duplicate of  dinoteacher\data\datasets\__pycache__\dataset_loaders.cpython-310.pyc
+dinoteacher\data\__pycache__\dataset_mapper.cpython-310 (1).pyc  <= duplicate of  dinoteacher\data\__pycache__\dataset_mapper.cpython-310.pyc
+dinoteacher\data\__pycache__\__init__.cpython-310 (1).pyc  <= duplicate of  dinoteacher\data\__pycache__\__init__.cpython-310.pyc
+dinoteacher\engine\align_head (1).py  <= duplicate of  dinoteacher\engine\align_head.py
+dinoteacher\engine\build_dino (1).py  <= duplicate of  dinoteacher\engine\build_dino.py
+dinoteacher\engine\gen_labels (1).py  <= duplicate of  dinoteacher\engine\gen_labels.py
+dinoteacher\engine\__pycache__\align_head.cpython-310 (1).pyc  <= duplicate of  dinoteacher\engine\__pycache__\align_head.cpython-310.pyc
+dinoteacher\engine\__pycache__\build_dino.cpython-310 (1).pyc  <= duplicate of  dinoteacher\engine\__pycache__\build_dino.cpython-310.pyc
+dinoteacher\engine\__pycache__\collaborative_fusion.cpython-310 (1).pyc  <= duplicate of  dinoteacher\engine\__pycache__\collaborative_fusion.cpython-310.pyc
+dinoteacher\engine\__pycache__\gen_labels.cpython-310 (1).pyc  <= duplicate of  dinoteacher\engine\__pycache__\gen_labels.cpython-310.pyc
+dinoteacher\engine\__pycache__\trainer.cpython-310 (1).pyc  <= duplicate of  dinoteacher\engine\__pycache__\trainer.cpython-310.pyc
+dinoteacher\modeling\single_scale_pooler (1).py  <= duplicate of  dinoteacher\modeling\single_scale_pooler.py
+dinoteacher\modeling\meta_arch\dino_vit (1).py  <= duplicate of  dinoteacher\modeling\meta_arch\dino_vit.py
+dinoteacher\modeling\meta_arch\rcnn (1).py  <= duplicate of  dinoteacher\modeling\meta_arch\rcnn.py
+dinoteacher\modeling\meta_arch\__pycache__\dino_vit.cpython-310 (1).pyc  <= duplicate of  dinoteacher\modeling\meta_arch\__pycache__\dino_vit.cpython-310.pyc
+dinoteacher\modeling\meta_arch\__pycache__\rcnn.cpython-310 (1).pyc  <= duplicate of  dinoteacher\modeling\meta_arch\__pycache__\rcnn.cpython-310.pyc
+dinoteacher\modeling\roi_heads\roi_heads (1).py  <= duplicate of  dinoteacher\modeling\roi_heads\roi_heads.py
+dinoteacher\modeling\roi_heads\__pycache__\roi_heads.cpython-310 (1).pyc  <= duplicate of  dinoteacher\modeling\roi_heads\__pycache__\roi_heads.cpython-310.pyc
+dinoteacher\modeling\__pycache__\single_scale_pooler.cpython-310 (1).pyc  <= duplicate of  dinoteacher\modeling\__pycache__\single_scale_pooler.cpython-310.pyc
+dinoteacher\__pycache__\config.cpython-310 (1).pyc  <= duplicate of  dinoteacher\__pycache__\config.cpython-310.pyc
+dinoteacher\__pycache__\__init__.cpython-310 (1).pyc  <= duplicate of  dinoteacher\__pycache__\__init__.cpython-310.pyc
+dinov1\hub\facebookresearch_dino_main\eval_copy_detection (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_copy_detection.py
+dinov1\hub\facebookresearch_dino_main\eval_copy_detection (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_copy_detection.py
+dinov1\hub\facebookresearch_dino_main\eval_image_retrieval (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_image_retrieval.py
+dinov1\hub\facebookresearch_dino_main\eval_image_retrieval (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_image_retrieval.py
+dinov1\hub\facebookresearch_dino_main\eval_knn (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_knn.py
+dinov1\hub\facebookresearch_dino_main\eval_knn (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_knn.py
+dinov1\hub\facebookresearch_dino_main\eval_linear (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_linear.py
+dinov1\hub\facebookresearch_dino_main\eval_linear (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_linear.py
+dinov1\hub\facebookresearch_dino_main\eval_video_segmentation (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_video_segmentation.py
+dinov1\hub\facebookresearch_dino_main\eval_video_segmentation (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\eval_video_segmentation.py
+dinov1\hub\facebookresearch_dino_main\hubconf (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\hubconf.py
+dinov1\hub\facebookresearch_dino_main\hubconf (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\hubconf.py
+dinov1\hub\facebookresearch_dino_main\LICENSE (1)  <= duplicate of  dinov1\hub\facebookresearch_dino_main\LICENSE
+dinov1\hub\facebookresearch_dino_main\LICENSE (2)  <= duplicate of  dinov1\hub\facebookresearch_dino_main\LICENSE
+dinov1\hub\facebookresearch_dino_main\main_dino (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\main_dino.py
+dinov1\hub\facebookresearch_dino_main\main_dino (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\main_dino.py
+dinov1\hub\facebookresearch_dino_main\README (1).md  <= duplicate of  dinov1\hub\facebookresearch_dino_main\README.md
+dinov1\hub\facebookresearch_dino_main\README (2).md  <= duplicate of  dinov1\hub\facebookresearch_dino_main\README.md
+dinov1\hub\facebookresearch_dino_main\run_with_submitit (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\run_with_submitit.py
+dinov1\hub\facebookresearch_dino_main\run_with_submitit (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\run_with_submitit.py
+dinov1\hub\facebookresearch_dino_main\utils (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\utils.py
+dinov1\hub\facebookresearch_dino_main\utils (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\utils.py
+dinov1\hub\facebookresearch_dino_main\video_generation (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\video_generation.py
+dinov1\hub\facebookresearch_dino_main\video_generation (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\video_generation.py
+dinov1\hub\facebookresearch_dino_main\vision_transformer (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\vision_transformer.py
+dinov1\hub\facebookresearch_dino_main\vision_transformer (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\vision_transformer.py
+dinov1\hub\facebookresearch_dino_main\visualize_attention (1).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\visualize_attention.py
+dinov1\hub\facebookresearch_dino_main\visualize_attention (2).py  <= duplicate of  dinov1\hub\facebookresearch_dino_main\visualize_attention.py
+dinov1\hub\facebookresearch_dino_main\.github\attention_maps (1).png  <= duplicate of  dinov1\hub\facebookresearch_dino_main\.github\attention_maps.png
+dinov1\hub\facebookresearch_dino_main\.github\CODE_OF_CONDUCT (1).md  <= duplicate of  dinov1\hub\facebookresearch_dino_main\.github\CODE_OF_CONDUCT.md
+dinov1\hub\facebookresearch_dino_main\.github\CONTRIBUTING (1).md  <= duplicate of  dinov1\hub\facebookresearch_dino_main\.github\CONTRIBUTING.md
+dinov1\hub\facebookresearch_dino_main\.github\dino (1).gif  <= duplicate of  dinov1\hub\facebookresearch_dino_main\.github\dino.gif
+dinov1\hub\facebookresearch_dino_main\.github\dino (2).gif  <= duplicate of  dinov1\hub\facebookresearch_dino_main\.github\dino.gif
+dinov2\configs\ssl_default_config (1).yaml  <= duplicate of  dinov2\configs\ssl_default_config.yaml
+dinov2\configs\ssl_default_config (2).yaml  <= duplicate of  dinov2\configs\ssl_default_config.yaml
+dinov2\configs\__init__ (1).py  <= duplicate of  dinov2\configs\__init__.py
+dinov2\configs\__init__ (2).py  <= duplicate of  dinov2\configs\__init__.py
+dinov2\configs\eval\vitb14_pretrain (1).yaml  <= duplicate of  dinov2\configs\eval\vitb14_pretrain.yaml
+dinov2\configs\eval\vitb14_pretrain (2).yaml  <= duplicate of  dinov2\configs\eval\vitb14_pretrain.yaml
+dinov2\configs\eval\vitb14_reg4_pretrain (1).yaml  <= duplicate of  dinov2\configs\eval\vitb14_reg4_pretrain.yaml
+dinov2\configs\eval\vitb14_reg4_pretrain (2).yaml  <= duplicate of  dinov2\configs\eval\vitb14_reg4_pretrain.yaml
+dinov2\configs\eval\vitg14_pretrain (1).yaml  <= duplicate of  dinov2\configs\eval\vitg14_pretrain.yaml
+dinov2\configs\eval\vitg14_pretrain (2).yaml  <= duplicate of  dinov2\configs\eval\vitg14_pretrain.yaml
+dinov2\configs\eval\vitg14_reg4_pretrain (1).yaml  <= duplicate of  dinov2\configs\eval\vitg14_reg4_pretrain.yaml
+dinov2\configs\eval\vitg14_reg4_pretrain (2).yaml  <= duplicate of  dinov2\configs\eval\vitg14_reg4_pretrain.yaml
+dinov2\configs\eval\vitl14_pretrain (1).yaml  <= duplicate of  dinov2\configs\eval\vitl14_pretrain.yaml
+dinov2\configs\eval\vitl14_pretrain (2).yaml  <= duplicate of  dinov2\configs\eval\vitl14_pretrain.yaml
+dinov2\configs\eval\vitl14_reg4_pretrain (1).yaml  <= duplicate of  dinov2\configs\eval\vitl14_reg4_pretrain.yaml
+dinov2\configs\eval\vitl14_reg4_pretrain (2).yaml  <= duplicate of  dinov2\configs\eval\vitl14_reg4_pretrain.yaml
+dinov2\configs\eval\vits14_pretrain (1).yaml  <= duplicate of  dinov2\configs\eval\vits14_pretrain.yaml
+dinov2\configs\eval\vits14_pretrain (2).yaml  <= duplicate of  dinov2\configs\eval\vits14_pretrain.yaml
+dinov2\configs\eval\vits14_reg4_pretrain (1).yaml  <= duplicate of  dinov2\configs\eval\vits14_reg4_pretrain.yaml
+dinov2\configs\eval\vits14_reg4_pretrain (2).yaml  <= duplicate of  dinov2\configs\eval\vits14_reg4_pretrain.yaml
+dinov2\configs\train\vitg14 (1).yaml  <= duplicate of  dinov2\configs\train\vitg14.yaml
+dinov2\configs\train\vitg14 (2).yaml  <= duplicate of  dinov2\configs\train\vitg14.yaml
+dinov2\configs\train\vitl14 (1).yaml  <= duplicate of  dinov2\configs\train\vitl14.yaml
+dinov2\configs\train\vitl14 (2).yaml  <= duplicate of  dinov2\configs\train\vitl14.yaml
+dinov2\configs\train\vitl16_short (1).yaml  <= duplicate of  dinov2\configs\train\vitl16_short.yaml
+dinov2\configs\train\vitl16_short (2).yaml  <= duplicate of  dinov2\configs\train\vitl16_short.yaml
+dinov2\data\adapters (1).py  <= duplicate of  dinov2\data\adapters.py
+dinov2\data\adapters (2).py  <= duplicate of  dinov2\data\adapters.py
+dinov2\data\augmentations (1).py  <= duplicate of  dinov2\data\augmentations.py
+dinov2\data\augmentations (2).py  <= duplicate of  dinov2\data\augmentations.py
+dinov2\data\collate (1).py  <= duplicate of  dinov2\data\collate.py
+dinov2\data\collate (2).py  <= duplicate of  dinov2\data\collate.py
+dinov2\data\loaders (1).py  <= duplicate of  dinov2\data\loaders.py
+dinov2\data\loaders (2).py  <= duplicate of  dinov2\data\loaders.py
+dinov2\data\masking (1).py  <= duplicate of  dinov2\data\masking.py
+dinov2\data\masking (2).py  <= duplicate of  dinov2\data\masking.py
+dinov2\data\samplers (1).py  <= duplicate of  dinov2\data\samplers.py
+dinov2\data\samplers (2).py  <= duplicate of  dinov2\data\samplers.py
+dinov2\data\transforms (1).py  <= duplicate of  dinov2\data\transforms.py
+dinov2\data\transforms (2).py  <= duplicate of  dinov2\data\transforms.py
+dinov2\data\__init__ (1).py  <= duplicate of  dinov2\data\__init__.py
+dinov2\data\__init__ (2).py  <= duplicate of  dinov2\data\__init__.py
+dinov2\data\datasets\decoders (1).py  <= duplicate of  dinov2\data\datasets\decoders.py
+dinov2\data\datasets\decoders (2).py  <= duplicate of  dinov2\data\datasets\decoders.py
+dinov2\data\datasets\extended (1).py  <= duplicate of  dinov2\data\datasets\extended.py
+dinov2\data\datasets\extended (2).py  <= duplicate of  dinov2\data\datasets\extended.py
+dinov2\data\datasets\image_net (1).py  <= duplicate of  dinov2\data\datasets\image_net.py
+dinov2\data\datasets\image_net (2).py  <= duplicate of  dinov2\data\datasets\image_net.py
+dinov2\data\datasets\image_net_22k (1).py  <= duplicate of  dinov2\data\datasets\image_net_22k.py
+dinov2\data\datasets\image_net_22k (2).py  <= duplicate of  dinov2\data\datasets\image_net_22k.py
+dinov2\data\datasets\__init__ (1).py  <= duplicate of  dinov2\data\datasets\__init__.py
+dinov2\data\datasets\__init__ (2).py  <= duplicate of  dinov2\data\datasets\__init__.py
+dinov2\distributed\__init__ (1).py  <= duplicate of  dinov2\distributed\__init__.py
+dinov2\distributed\__init__ (2).py  <= duplicate of  dinov2\distributed\__init__.py
+dinov2\eval\depth\models\builder (1).py  <= duplicate of  dinov2\eval\depth\models\builder.py
+dinov2\eval\depth\models\builder (2).py  <= duplicate of  dinov2\eval\depth\models\builder.py
+dinov2\eval\depth\models\backbones\vision_transformer (1).py  <= duplicate of  dinov2\eval\depth\models\backbones\vision_transformer.py
+dinov2\eval\depth\models\backbones\vision_transformer (2).py  <= duplicate of  dinov2\eval\depth\models\backbones\vision_transformer.py
+dinov2\eval\depth\models\backbones\__init__ (1).py  <= duplicate of  dinov2\eval\depth\models\backbones\__init__.py
+dinov2\eval\depth\models\backbones\__init__ (2).py  <= duplicate of  dinov2\eval\depth\models\backbones\__init__.py
+dinov2\eval\depth\models\decode_heads\decode_head (1).py  <= duplicate of  dinov2\eval\depth\models\decode_heads\decode_head.py
+dinov2\eval\depth\models\decode_heads\decode_head (2).py  <= duplicate of  dinov2\eval\depth\models\decode_heads\decode_head.py
+dinov2\eval\depth\models\decode_heads\dpt_head (1).py  <= duplicate of  dinov2\eval\depth\models\decode_heads\dpt_head.py
+dinov2\eval\depth\models\decode_heads\dpt_head (2).py  <= duplicate of  dinov2\eval\depth\models\decode_heads\dpt_head.py
+dinov2\eval\depth\models\decode_heads\linear_head (1).py  <= duplicate of  dinov2\eval\depth\models\decode_heads\linear_head.py
+dinov2\eval\depth\models\decode_heads\linear_head (2).py  <= duplicate of  dinov2\eval\depth\models\decode_heads\linear_head.py
+dinov2\eval\depth\models\decode_heads\__init__ (1).py  <= duplicate of  dinov2\eval\depth\models\decode_heads\__init__.py
+dinov2\eval\depth\models\depther\base (1).py  <= duplicate of  dinov2\eval\depth\models\depther\base.py
+dinov2\eval\depth\models\depther\encoder_decoder (1).py  <= duplicate of  dinov2\eval\depth\models\depther\encoder_decoder.py
+
+=== Different copies kept ===
+COPY: configs\vgg_city2bdd (1).yaml
+BASE: configs\vgg_city2bdd.yaml
+NOTE: 内容存在差异；行数 BASE/COPY=102/86，差异行数=26，首个差异行=77
+DIFF: duplicate_diffs\configs_vgg_city2bdd_(1).yaml.diff.txt
+
+COPY: dinoteacher\config (1).py
+BASE: dinoteacher\config.py
+NOTE: 内容存在差异；行数 BASE/COPY=121/93，差异行数=42，首个差异行=80
+DIFF: duplicate_diffs\dinoteacher_config_(1).py.diff.txt
+
+COPY: dinoteacher\engine\collaborative_fusion (1).py
+BASE: dinoteacher\engine\collaborative_fusion.py
+NOTE: 内容存在差异；行数 BASE/COPY=255/228，差异行数=209，首个差异行=45
+DIFF: duplicate_diffs\dinoteacher_engine_collaborative_fusion_(1).py.diff.txt
+
+COPY: dinoteacher\engine\trainer (1).py
+BASE: dinoteacher\engine\trainer.py
+NOTE: 内容存在差异；行数 BASE/COPY=1089/812，差异行数=1036，首个差异行=44
+DIFF: duplicate_diffs\dinoteacher_engine_trainer_(1).py.diff.txt
+
+
+=== Copies without base kept ===
