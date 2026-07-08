@@ -31,6 +31,17 @@ def _instances_class_probs(instances):
         probs[torch.arange(len(instances), device=instances.scores.device), instances.pred_classes] = instances.scores
     return probs.cpu()
 
+
+def _prediction_sort_key(prediction):
+    return prediction["image_id"]
+
+
+def _sort_predictions(predictions):
+    try:
+        return sorted(predictions, key=_prediction_sort_key)
+    except (KeyError, TypeError):
+        return sorted(predictions, key=lambda x: str(x.get("file_name", "")))
+
 def test_and_gen(
         cfg, 
         model, 
@@ -87,6 +98,7 @@ def test_and_gen(
                 file_out = ('/').join([output_dir, 'predictions', dataset_name + '_anno.pkl'.format])
 
             os.makedirs(os.path.dirname(file_out), exist_ok=True)
+            logger.info("Saving {} predictions to {}".format(len(predictions), file_out))
             with open(file_out, 'wb') as f_out:
                 pickle.dump(predictions, f_out)
             logger.info("Predictions saved to {}".format(file_out))
@@ -197,6 +209,26 @@ def inference_with_outputs(
     if results is None:
         results = {}
     if keep_predictions:
+        logger.info(
+            "Rank {} generated {} local predictions".format(
+                comm.get_rank(), len(output_list)
+            )
+        )
+        gathered_predictions = comm.gather(output_list, dst=0)
+        if comm.is_main_process():
+            output_list = [
+                prediction
+                for rank_predictions in gathered_predictions
+                for prediction in rank_predictions
+            ]
+            output_list = _sort_predictions(output_list)
+            logger.info(
+                "Collected {} predictions from {} ranks".format(
+                    len(output_list), num_devices
+                )
+            )
+        else:
+            output_list = []
         return results, output_list
     else:
         return results, None
