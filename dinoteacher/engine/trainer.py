@@ -40,7 +40,11 @@ from dinoteacher.data.dataset_mapper import DatasetMapperTwoCropSeparateKeepTf
 from dinoteacher.checkpoint.detection_checkpoint import DetectionTSCheckpointer
 from dinoteacher.engine.align_head import TeacherStudentAlignHead
 from dinoteacher.engine.build_dino import DinoVitFeatureExtractor
-from dinoteacher.engine.collaborative_fusion import build_collaborative_pseudo_labels
+from dinoteacher.engine.collaborative_fusion import (
+    build_collaborative_pseudo_labels,
+    fill_unassessed_quality,
+    pad_class_probs,
+)
 from dinoteacher.engine.prototype_align import (
     PrototypeNetwork,
     PrototypeBank,
@@ -61,6 +65,15 @@ class DINOTeacherTrainer(DefaultTrainer):
             wandb_run (wandb.run): wandb run for logging
         """
         cfg = DefaultTrainer.auto_scale_workers(cfg, comm.get_world_size())
+        expert_pseudo_path = cfg.SEMISUPNET.LABELER_TARGET_PSEUDOGT
+        if cfg.SEMISUPNET.USE_COLLABORATIVE_LABELS:
+            if not isinstance(expert_pseudo_path, str) or not expert_pseudo_path:
+                raise ValueError(
+                    "USE_COLLABORATIVE_LABELS requires LABELER_TARGET_PSEUDOGT "
+                    "to point to generated expert pseudo labels."
+                )
+            if not os.path.isfile(expert_pseudo_path):
+                raise FileNotFoundError(expert_pseudo_path)
         data_loader = self.build_train_loader(cfg)
 
         # create an student model
@@ -340,24 +353,42 @@ class DINOTeacherTrainer(DefaultTrainer):
         return list_instances, num_proposal_output
 
     def dino_instances_for_batch(self, unlabel_data_q, unlabel_data_k):
-        instances = [self.dino_pseudogt[x['image_id']]['instances_dino'] for x in unlabel_data_q]
-        boxes = [(x['tf_data'].apply_box(y.pred_boxes), y.scores, y.pred_classes, y) for x, y in zip(unlabel_data_q, instances)]
+        instances = [
+            self.dino_pseudogt[x["image_id"]]["instances_dino"]
+            for x in unlabel_data_q
+        ]
+        boxes = [
+            (x["tf_data"].apply_box(y.pred_boxes), y.scores, y.pred_classes, y)
+            for x, y in zip(unlabel_data_q, instances)
+        ]
+        try:
+            device = next(self.model_teacher.parameters()).device
+        except StopIteration:
+            device = torch.device(self.model_teacher.device)
+        num_classes = self.cfg.MODEL.ROI_HEADS.NUM_CLASSES
         dino_pseudo_labels = []
         for i in range(len(instances)):
-            new_instances = Instances(unlabel_data_k[i]['image'].shape[-2:])
-            device = unlabel_data_k[i]['image'].device
-            pred_boxes = torch.as_tensor(boxes[i][0], dtype=torch.float32, device=device)
+            new_instances = Instances(unlabel_data_k[i]["image"].shape[-2:])
+            pred_boxes = torch.as_tensor(
+                boxes[i][0], dtype=torch.float32, device=device
+            )
             new_instances.pred_boxes = Boxes(pred_boxes)
             new_instances.scores = boxes[i][1].to(device)
             new_instances.pred_classes = boxes[i][2].to(device)
             source_inst = boxes[i][3]
             if source_inst.has("class_probs"):
-                new_instances.class_probs = source_inst.class_probs.to(device)
+                new_instances.class_probs = pad_class_probs(
+                    source_inst.class_probs.to(device), num_classes
+                )
             else:
-                num_classes = int(new_instances.pred_classes.max().item()) + 1 if len(new_instances) else self.cfg.MODEL.ROI_HEADS.NUM_CLASSES
-                probs = new_instances.scores.new_zeros((len(new_instances), num_classes))
+                probs = new_instances.scores.new_zeros(
+                    (len(new_instances), num_classes)
+                )
                 if len(new_instances):
-                    probs[torch.arange(len(new_instances), device=probs.device), new_instances.pred_classes] = new_instances.scores
+                    probs[
+                        torch.arange(len(new_instances), device=device),
+                        new_instances.pred_classes,
+                    ] = new_instances.scores
                 new_instances.class_probs = probs
             if source_inst.has("box_quality"):
                 new_instances.box_quality = source_inst.box_quality.to(device)
@@ -375,6 +406,8 @@ class DINOTeacherTrainer(DefaultTrainer):
                 if len(inst):
                     probs[torch.arange(len(inst), device=probs.device), inst.pred_classes] = inst.scores
                 inst.class_probs = probs
+            else:
+                inst.class_probs = pad_class_probs(inst.class_probs, num_classes)
             if not inst.has("box_quality"):
                 inst.box_quality = torch.ones_like(inst.scores)
             enriched.append(inst)
@@ -449,8 +482,12 @@ class DINOTeacherTrainer(DefaultTrainer):
         """
         num_jitter = self.cfg.SEMISUPNET.COLLAB_JITTER_NUM
         topk_cfg = self.cfg.SEMISUPNET.COLLAB_JITTER_TOPK
+        if num_jitter <= 0:
+            raise ValueError("COLLAB_JITTER_NUM must be positive")
+        if topk_cfg <= 0:
+            raise ValueError("COLLAB_JITTER_TOPK must be positive")
         for inst in instances_list:
-            inst.box_quality = torch.ones_like(inst.scores)
+            inst.box_quality = torch.zeros_like(inst.scores)
         if not any(len(inst) for inst in instances_list):
             return instances_list
 
@@ -495,6 +532,7 @@ class DINOTeacherTrainer(DefaultTrainer):
             ious = pairwise_iou(Boxes(original), Boxes(refined)).diag()
             ious = ious.view(topk, num_jitter).mean(dim=1)
             inst.box_quality[sel] = ious.clamp(min=0.05, max=1.0)
+            inst.box_quality = fill_unassessed_quality(inst.box_quality, sel)
         return instances_list
 
     def remove_label(self, label_data):

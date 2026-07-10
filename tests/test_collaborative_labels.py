@@ -129,3 +129,85 @@ def test_soft_width_consistent_for_empty_images():
     empty = make_instances([], torch.zeros((0, 2)))
     out = build_collaborative_pseudo_labels(empty, empty, num_classes=8)
     assert out.gt_soft_classes.shape == (0, 8)
+
+
+def test_mismatched_probability_widths_are_padded_before_fusion():
+    expert = make_instances(
+        [[0.0, 0.0, 10.0, 10.0]],
+        [[0.9, 0.0, 0.0]],
+        quality=[1.0],
+    )
+    teacher = make_instances(
+        [[0.0, 0.0, 10.0, 10.0]],
+        [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8]],
+        quality=[1.0],
+    )
+
+    out = build_collaborative_pseudo_labels(expert, teacher, num_classes=8)
+
+    assert len(out) == 1
+    assert out.gt_soft_classes.shape == (1, 8)
+    assert bool(out.gt_is_soft[0])
+
+
+def test_rejected_match_allows_strong_expert_unilateral_fallback():
+    expert = make_instances(
+        [[0.0, 0.0, 10.0, 10.0]],
+        [[0.9, 0.0]],
+        quality=[0.05],
+    )
+    teacher = make_instances(
+        [[0.0, 0.0, 10.0, 10.0]],
+        [[0.2, 0.0]],
+        quality=[1.0],
+    )
+
+    out = build_collaborative_pseudo_labels(
+        expert,
+        teacher,
+        base_threshold=0.8,
+        teacher_unilateral_threshold=1.0,
+        matched_score_threshold=0.5,
+        num_classes=2,
+    )
+
+    assert len(out) == 1
+    assert torch.allclose(out.gt_scores, torch.tensor([0.9]))
+    assert torch.allclose(out.gt_boxes.tensor, expert.pred_boxes.tensor)
+
+
+def test_unilateral_thresholds_include_exact_boundary_on_both_sides():
+    expert = make_instances([[0.0, 0.0, 10.0, 10.0]], [[0.8, 0.0]])
+    teacher = make_instances([[50.0, 50.0, 60.0, 60.0]], [[0.95, 0.0]])
+
+    out = build_collaborative_pseudo_labels(
+        expert,
+        teacher,
+        base_threshold=0.8,
+        teacher_unilateral_threshold=0.95,
+        num_classes=2,
+    )
+
+    assert len(out) == 2
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
+def test_mixed_device_inputs_are_aligned_to_teacher_device():
+    expert = make_instances([[0.0, 0.0, 10.0, 10.0]], [[0.9, 0.1]])
+    teacher = make_instances([[0.0, 0.0, 10.0, 10.0]], [[0.8, 0.2]]).to("cuda")
+
+    out = build_collaborative_pseudo_labels(expert, teacher, num_classes=2)
+
+    assert out.gt_boxes.tensor.device.type == "cuda"
+    assert out.gt_soft_classes.device.type == "cuda"
+
+
+def test_teacher_threshold_one_disables_even_exact_score():
+    expert = make_instances([], torch.zeros((0, 2)))
+    teacher = make_instances([[0.0, 0.0, 10.0, 10.0]], [[1.0, 0.0]])
+
+    out = build_collaborative_pseudo_labels(
+        expert, teacher, teacher_unilateral_threshold=1.0, num_classes=2
+    )
+
+    assert len(out) == 0

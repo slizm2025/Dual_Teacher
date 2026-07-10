@@ -26,6 +26,52 @@ def _normalize_probs(probs: torch.Tensor, eps: float = 1e-12) -> torch.Tensor:
     return probs / denom
 
 
+def pad_class_probs(probs: torch.Tensor, width: int) -> torch.Tensor:
+    """Pad the last probability dimension without changing scores or dtype."""
+    if probs.ndim == 0:
+        raise ValueError("class probabilities must have at least one dimension")
+    if width < probs.shape[-1]:
+        raise ValueError(
+            "cannot pad class probabilities from width {} to {}".format(
+                probs.shape[-1], width
+            )
+        )
+    if width == probs.shape[-1]:
+        return probs
+    shape = list(probs.shape)
+    shape[-1] = width
+    padded = probs.new_zeros(shape)
+    padded[..., : probs.shape[-1]] = probs
+    return padded
+
+
+def align_class_prob_widths(
+    expert_probs: torch.Tensor,
+    teacher_probs: torch.Tensor,
+    num_classes: Optional[int] = None,
+):
+    width = max(num_classes or 0, expert_probs.shape[-1], teacher_probs.shape[-1])
+    return pad_class_probs(expert_probs, width), pad_class_probs(teacher_probs, width)
+
+
+def fill_unassessed_quality(
+    quality: torch.Tensor, assessed_indices: torch.Tensor
+) -> torch.Tensor:
+    """Fill unassessed boxes with the mean assessed quality for the same image."""
+    if quality.ndim != 1:
+        raise ValueError("box quality must be a one-dimensional tensor")
+    if quality.numel() == 0 or assessed_indices.numel() == 0:
+        return quality
+    assessed_indices = assessed_indices.to(device=quality.device, dtype=torch.long)
+    if assessed_indices.min() < 0 or assessed_indices.max() >= quality.numel():
+        raise IndexError("assessed quality index is out of range")
+    filled = quality.clone()
+    assessed_mask = torch.zeros_like(filled, dtype=torch.bool)
+    assessed_mask[assessed_indices] = True
+    filled[~assessed_mask] = filled[assessed_mask].mean()
+    return filled
+
+
 def _fusion_weight(score: torch.Tensor, quality: torch.Tensor, alpha: float, beta: float) -> torch.Tensor:
     score = score.float().clamp(min=1e-6)
     quality = quality.float().clamp(min=1e-6)
@@ -45,6 +91,18 @@ def fuse_matched_pair(
     class_mode: str = "soft",
     class_discrepancy_eps: float = 0.15,
 ) -> FusedDetection:
+    if class_mode not in {"soft", "epsilon"}:
+        raise ValueError("class_mode must be 'soft' or 'epsilon'")
+    device = teacher_box.device
+    expert_box = expert_box.to(device)
+    teacher_box = teacher_box.to(device)
+    expert_probs = expert_probs.to(device)
+    teacher_probs = teacher_probs.to(device)
+    expert_quality = expert_quality.to(device)
+    teacher_quality = teacher_quality.to(device)
+    expert_probs, teacher_probs = align_class_prob_widths(
+        expert_probs, teacher_probs
+    )
     # Confidence must be read from the RAW probs before normalization: the
     # pipeline stores one-hot * score rows, which normalization would collapse
     # to a constant 1.0 and silently disable the confidence term of the weight.
@@ -146,7 +204,9 @@ def build_collaborative_pseudo_labels(
         raise ImportError("Detectron2 is required to build collaborative pseudo labels.")
 
     image_shape = expert.image_size
-    device = _instance_boxes(expert).device if len(expert) else _instance_boxes(teacher).device
+    expert_boxes = _instance_boxes(expert)
+    teacher_boxes = _instance_boxes(teacher)
+    device = teacher_boxes.device if len(teacher) else expert_boxes.device
     output = Instances(image_shape)
 
     if len(expert) == 0 and len(teacher) == 0:
@@ -158,16 +218,20 @@ def build_collaborative_pseudo_labels(
         output.gt_soft_classes = torch.empty((0, num_classes or 0), device=device)
         return output
 
-    expert_boxes = _instance_boxes(expert)
-    teacher_boxes = _instance_boxes(teacher)
-    expert_probs = _instance_probs(expert)
-    teacher_probs = _instance_probs(teacher)
-    expert_scores = _instance_scores(expert)
-    teacher_scores = _instance_scores(teacher)
-    expert_classes = _instance_classes(expert)
-    teacher_classes = _instance_classes(teacher)
-    expert_quality = _instance_quality(expert)
-    teacher_quality = _instance_quality(teacher)
+    expert_boxes = expert_boxes.to(device)
+    teacher_boxes = teacher_boxes.to(device)
+    expert_probs = _instance_probs(expert).to(device)
+    teacher_probs = _instance_probs(teacher).to(device)
+    expert_probs, teacher_probs = align_class_prob_widths(
+        expert_probs, teacher_probs, num_classes=num_classes
+    )
+    soft_width = expert_probs.shape[1]
+    expert_scores = _instance_scores(expert).to(device)
+    teacher_scores = _instance_scores(teacher).to(device)
+    expert_classes = _instance_classes(expert).to(device)
+    teacher_classes = _instance_classes(teacher).to(device)
+    expert_quality = _instance_quality(expert).to(device)
+    teacher_quality = _instance_quality(teacher).to(device)
 
     matched_expert = set()
     matched_teacher = set()
@@ -182,8 +246,6 @@ def build_collaborative_pseudo_labels(
                 teacher_idx = int(candidates[idx, 1].item())
                 if expert_idx in matched_expert or teacher_idx in matched_teacher:
                     continue
-                matched_expert.add(expert_idx)
-                matched_teacher.add(teacher_idx)
                 fused_det = fuse_matched_pair(
                     expert_boxes[expert_idx],
                     teacher_boxes[teacher_idx],
@@ -202,6 +264,8 @@ def build_collaborative_pseudo_labels(
                 # detections must still be rejected.
                 if fused_det.score.item() >= matched_score_threshold:
                     fused.append(fused_det)
+                    matched_expert.add(expert_idx)
+                    matched_teacher.add(teacher_idx)
 
     boxes = [item.box for item in fused]
     classes = [item.hard_class for item in fused]
@@ -211,7 +275,7 @@ def build_collaborative_pseudo_labels(
     soft_probs = [item.soft_probs for item in fused]
 
     for idx in range(len(expert)):
-        if idx in matched_expert or expert_scores[idx] <= base_threshold:
+        if idx in matched_expert or expert_scores[idx] < base_threshold:
             continue
         boxes.append(expert_boxes[idx])
         classes.append(expert_classes[idx])
@@ -220,8 +284,13 @@ def build_collaborative_pseudo_labels(
         is_soft.append(torch.tensor(False, device=device))
         soft_probs.append(None)
 
+    teacher_unilateral_disabled = teacher_unilateral_threshold >= 1.0
     for idx in range(len(teacher)):
-        if idx in matched_teacher or teacher_scores[idx] < teacher_unilateral_threshold:
+        if (
+            idx in matched_teacher
+            or teacher_unilateral_disabled
+            or teacher_scores[idx] < teacher_unilateral_threshold
+        ):
             continue
         boxes.append(teacher_boxes[idx])
         classes.append(teacher_classes[idx])
@@ -231,7 +300,6 @@ def build_collaborative_pseudo_labels(
         soft_probs.append(None)
 
     if boxes:
-        soft_width = max(num_classes or 0, expert_probs.shape[1], teacher_probs.shape[1])
         output.gt_boxes = Boxes(torch.stack(boxes))
         output.gt_classes = torch.stack(classes).long()
         output.gt_scores = torch.stack(scores)
@@ -245,7 +313,6 @@ def build_collaborative_pseudo_labels(
                 dense_probs[idx, : prob.numel()] = prob
         output.gt_soft_classes = _normalize_probs(dense_probs)
     else:
-        soft_width = max(num_classes or 0, expert_probs.shape[1], teacher_probs.shape[1])
         output.gt_boxes = Boxes(torch.empty((0, 4), device=device))
         output.gt_classes = torch.empty((0,), dtype=torch.long, device=device)
         output.gt_scores = torch.empty((0,), device=device)

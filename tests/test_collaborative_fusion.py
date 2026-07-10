@@ -1,6 +1,9 @@
 import torch
 
-from dinoteacher.engine.collaborative_fusion import fuse_matched_pair
+from dinoteacher.engine.collaborative_fusion import (
+    fill_unassessed_quality,
+    fuse_matched_pair,
+)
 
 
 def test_quality_aware_box_fusion_prefers_higher_quality_box():
@@ -100,3 +103,25 @@ def test_one_hot_score_rows_keep_real_confidence():
     # fused score is the weighted mean of raw confidences, not a constant 1.0
     expected_score = (0.9 * 0.9 + 0.3 * 0.3) / 1.2
     assert abs(fused.score.item() - expected_score) < 1e-4
+
+
+def test_fusion_pads_mismatched_probability_widths():
+    fused = fuse_matched_pair(
+        expert_box=torch.tensor([0.0, 0.0, 10.0, 10.0]),
+        teacher_box=torch.tensor([0.0, 0.0, 10.0, 10.0]),
+        expert_probs=torch.tensor([0.9, 0.0, 0.0]),
+        teacher_probs=torch.tensor([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.8]),
+        expert_quality=torch.tensor(1.0),
+        teacher_quality=torch.tensor(1.0),
+    )
+
+    assert fused.soft_probs is not None
+    assert fused.soft_probs.shape == (8,)
+    assert torch.allclose(fused.soft_probs.sum(), torch.tensor(1.0))
+
+
+def test_unassessed_quality_uses_assessed_mean():
+    quality = torch.tensor([0.2, 0.8, 1.0, 1.0])
+    filled = fill_unassessed_quality(quality, torch.tensor([0, 1]))
+
+    assert torch.allclose(filled, torch.tensor([0.2, 0.8, 0.5, 0.5]))

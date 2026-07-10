@@ -20,6 +20,7 @@ from detectron2.evaluation import (
     inference_context,
 )
 from detectron2.structures import Instances
+from dinoteacher.engine.collaborative_fusion import pad_class_probs
 from dinoteacher.engine.prediction_merge import (
     gather_predictions_in_chunks,
     validate_rank_prediction_counts,
@@ -31,13 +32,21 @@ PREDICTION_GATHER_CHUNK_SIZE = 256
 MODEL_HASH_CHUNK_BYTES = 16 * 1024 * 1024
 
 
-def _instances_class_probs(instances):
+def _instances_class_probs(instances, num_classes=None):
     if instances.has("class_probs"):
-        return instances.class_probs.cpu()
-    num_classes = int(instances.pred_classes.max().item()) + 1 if len(instances) else 0
-    probs = instances.scores.new_zeros((len(instances), num_classes))
-    if len(instances):
-        probs[torch.arange(len(instances), device=instances.scores.device), instances.pred_classes] = instances.scores
+        probs = instances.class_probs
+    else:
+        inferred_width = (
+            int(instances.pred_classes.max().item()) + 1 if len(instances) else 0
+        )
+        probs = instances.scores.new_zeros((len(instances), inferred_width))
+        if len(instances):
+            probs[
+                torch.arange(len(instances), device=instances.scores.device),
+                instances.pred_classes,
+            ] = instances.scores
+    if num_classes is not None:
+        probs = pad_class_probs(probs, num_classes)
     return probs.cpu()
 
 
@@ -180,6 +189,10 @@ def inference_with_outputs(
         start_data_time = time.perf_counter()
         if keep_predictions:
             output_list = []
+            model_for_classes = getattr(model, "module", model)
+            num_classes = getattr(
+                getattr(model_for_classes, "roi_heads", None), "num_classes", None
+            )
         for idx, inputs in enumerate(data_loader):
             total_data_time += time.perf_counter() - start_data_time
             if idx == num_warmup:
@@ -200,7 +213,9 @@ def inference_with_outputs(
                 instances.pred_boxes = outputs[0]['instances'].pred_boxes.tensor.cpu()
                 instances.scores = outputs[0]['instances'].scores.cpu()
                 instances.pred_classes = outputs[0]['instances'].pred_classes.cpu()
-                instances.class_probs = _instances_class_probs(outputs[0]['instances'])
+                instances.class_probs = _instances_class_probs(
+                    outputs[0]["instances"], num_classes=num_classes
+                )
                 instances.box_quality = torch.ones_like(instances.scores)
                 out_dict = {'file_name':inputs[0]['file_name'], 'image_id':inputs[0]['image_id'], 'height':inputs[0]['height'], 'width':inputs[0]['width'], 'instances_dino':instances}
                 output_list.append(out_dict)

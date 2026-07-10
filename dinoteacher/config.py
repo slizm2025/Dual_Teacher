@@ -73,6 +73,8 @@ def add_dinoteacher_config(cfg):
     _C.SEMISUPNET.LABELER_PSEUDOGT_SWAP_ITER = 100000
     _C.SEMISUPNET.USE_COLLABORATIVE_LABELS = False
     _C.SEMISUPNET.COLLAB_MATCH_IOU = 0.5
+    # A value of 1.0 intentionally disables teacher-only detections; lower it
+    # when the EMA teacher should supplement expert misses.
     _C.SEMISUPNET.COLLAB_TEACHER_UNILATERAL_THRESHOLD = 1.0
     _C.SEMISUPNET.COLLAB_FUSION_ALPHA = 1.0
     _C.SEMISUPNET.COLLAB_FUSION_BETA = 1.0
