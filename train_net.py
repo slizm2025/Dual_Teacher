@@ -25,6 +25,27 @@ from dinoteacher.modeling.meta_arch.rcnn import DAobjTwoStagePseudoLabGeneralize
 from dinoteacher.modeling.roi_heads.roi_heads import SingleScaleROIHeadsPseudoLab
 from random import randint
 
+
+class StrictDetectionCheckpointer(DetectionCheckpointer):
+    """Reject partial model loads when predictions will become training labels."""
+
+    def _load_model(self, checkpoint):
+        incompatible = super()._load_model(checkpoint)
+        missing_keys = list(getattr(incompatible, "missing_keys", []))
+        unexpected_keys = list(getattr(incompatible, "unexpected_keys", []))
+        incorrect_shapes = list(getattr(incompatible, "incorrect_shapes", []))
+        if missing_keys or unexpected_keys or incorrect_shapes:
+            raise RuntimeError(
+                "Pseudo-label generation requires a complete checkpoint load. "
+                "Missing keys: {}; unexpected keys: {}; incorrect shapes: {}".format(
+                    missing_keys,
+                    unexpected_keys,
+                    incorrect_shapes,
+                )
+            )
+        return incompatible
+
+
 def setup(args):
     """
     Create configs and perform basic setups.
@@ -58,7 +79,7 @@ def main(args):
             model_teacher = Trainer.build_model(cfg)
             ensem_ts_model = EnsembleTSModel(model_teacher, model)
 
-            DetectionCheckpointer(
+            StrictDetectionCheckpointer(
                 ensem_ts_model, save_dir=cfg.OUTPUT_DIR
             ).resume_or_load(cfg.MODEL.WEIGHTS, resume=args.resume)
             res = test_and_gen(cfg, ensem_ts_model.modelTeacher, parent_build_test_loader=Trainer.build_test_loader, parent_build_evaluator=Trainer.build_evaluator)

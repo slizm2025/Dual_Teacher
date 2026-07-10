@@ -1,3 +1,5 @@
+import hashlib
+import copy
 import datetime
 import logging
 import time
@@ -18,8 +20,15 @@ from detectron2.evaluation import (
     inference_context,
 )
 from detectron2.structures import Instances
+from dinoteacher.engine.prediction_merge import (
+    gather_predictions_in_chunks,
+    validate_rank_prediction_counts,
+    validate_and_sort_predictions,
+)
 
 vit_dict = {384:'vits', 768:'vitb', 1024:'vitl', 1280:'vith16plus', 1536:'vitg'}
+PREDICTION_GATHER_CHUNK_SIZE = 256
+MODEL_HASH_CHUNK_BYTES = 16 * 1024 * 1024
 
 
 def _instances_class_probs(instances):
@@ -32,15 +41,45 @@ def _instances_class_probs(instances):
     return probs.cpu()
 
 
-def _prediction_sort_key(prediction):
-    return prediction["image_id"]
-
-
-def _sort_predictions(predictions):
+def _expected_prediction_count(data_loader):
+    dataset = getattr(data_loader, "dataset", None)
+    if dataset is None:
+        return sum(comm.all_gather(len(data_loader)))
     try:
-        return sorted(predictions, key=_prediction_sort_key)
-    except (KeyError, TypeError):
-        return sorted(predictions, key=lambda x: str(x.get("file_name", "")))
+        return len(dataset)
+    except TypeError:
+        return sum(comm.all_gather(len(data_loader)))
+
+
+def _model_state_digest(model):
+    digest = hashlib.sha256()
+    for name, value in sorted(model.state_dict().items()):
+        if not torch.is_tensor(value):
+            continue
+        tensor = value.detach().contiguous().reshape(-1)
+        byte_view = tensor.view(torch.uint8)
+        digest.update(name.encode("utf-8"))
+        digest.update(str(value.dtype).encode("ascii"))
+        digest.update(str(tuple(value.shape)).encode("ascii"))
+        for start in range(0, byte_view.numel(), MODEL_HASH_CHUNK_BYTES):
+            chunk = byte_view[start:start + MODEL_HASH_CHUNK_BYTES].cpu()
+            digest.update(chunk.numpy().tobytes())
+    return digest.hexdigest()
+
+
+def _assert_model_state_consistent_across_ranks(model, logger):
+    if comm.get_world_size() == 1:
+        return
+    local_digest = _model_state_digest(model)
+    rank_digests = comm.all_gather(local_digest)
+    if len(set(rank_digests)) != 1:
+        raise RuntimeError(
+            "Teacher model state differs across ranks: {}. Check checkpoint loading "
+            "warnings and ensure every rank reads the same complete checkpoint.".format(
+                rank_digests
+            )
+        )
+    logger.info("Teacher model state is identical across all ranks (%s)", local_digest[:12])
 
 def test_and_gen(
         cfg, 
@@ -55,6 +94,7 @@ def test_and_gen(
     """
     output_dir=cfg.OUTPUT_DIR
     logger = logging.getLogger(__name__)
+    _assert_model_state_consistent_across_ranks(model, logger)
     if isinstance(evaluators, DatasetEvaluator):
         evaluators = [evaluators]
     if evaluators is not None:
@@ -119,6 +159,7 @@ def inference_with_outputs(
     logger.info("Start inference on {} batches".format(len(data_loader)))
 
     total = len(data_loader)  # inference data loader must have a fixed length
+    expected_prediction_count = _expected_prediction_count(data_loader)
     if evaluator is None:
         # create a no-op evaluator
         evaluator = DatasetEvaluators([])
@@ -150,6 +191,11 @@ def inference_with_outputs(
             start_compute_time = time.perf_counter()
             outputs = model(inputs)
             if keep_predictions:
+                if len(inputs) != 1 or len(outputs) != 1:
+                    raise ValueError(
+                        "Pseudo-label generation requires a per-rank test batch size of 1; "
+                        "got {} inputs and {} outputs".format(len(inputs), len(outputs))
+                    )
                 instances = Instances(outputs[0]['instances'].image_size)
                 instances.pred_boxes = outputs[0]['instances'].pred_boxes.tensor.cpu()
                 instances.scores = outputs[0]['instances'].scores.cpu()
@@ -204,31 +250,32 @@ def inference_with_outputs(
     )
 
     results = evaluator.evaluate()
+    if results is not None:
+        results = copy.deepcopy(results)
+    # The evaluator has already produced its result. Release its prediction cache before
+    # gathering the second, richer pseudo-label representation on rank 0.
+    evaluator.reset()
     # An evaluator may return None when not in main process.
     # Replace it by an empty dict instead to make it easier for downstream code to handle
     if results is None:
         results = {}
     if keep_predictions:
+        validate_rank_prediction_counts(len(output_list), total, comm)
         logger.info(
             "Rank {} generated {} local predictions".format(
                 comm.get_rank(), len(output_list)
             )
         )
-        gathered_predictions = comm.gather(output_list, dst=0)
+        output_list = gather_predictions_in_chunks(
+            output_list, comm, PREDICTION_GATHER_CHUNK_SIZE
+        )
         if comm.is_main_process():
-            output_list = [
-                prediction
-                for rank_predictions in gathered_predictions
-                for prediction in rank_predictions
-            ]
-            output_list = _sort_predictions(output_list)
+            validate_and_sort_predictions(output_list, expected_prediction_count)
             logger.info(
-                "Collected {} predictions from {} ranks".format(
+                "Collected and validated {} unique predictions from {} ranks".format(
                     len(output_list), num_devices
                 )
             )
-        else:
-            output_list = []
         return results, output_list
     else:
         return results, None

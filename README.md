@@ -27,17 +27,20 @@ python train_net.py\
       SEMISUPNET.DINO_BBONE_MODEL dinov2_vitl14
 ```
 
-- Generate the target domain pseudo-labels. Note that we evaluate on the train split (`DATASETS.TEST=("BDD_day_train",)`) to generate the train split pseudo-labels. We use the checkpoint resuming function, and so you should set the desired model by specifying the `OUTPUT_DIR` config variable and setting the desired checkpoint in the `last_checkpoint` file. The `SEMISUPNET.DINO_BBONE_MODEL` parameter initializes the ViT model and must match the size of the checkpoint for parameter loading. We evalate on a single GPU.
+- Generate the target domain pseudo-labels. Note that we evaluate on the train split (`DATASETS.TEST=("BDD_day_train",)`) to generate the train split pseudo-labels. We use the checkpoint resuming function, and so you should set the desired model by specifying the `OUTPUT_DIR` config variable and setting the desired checkpoint in the `last_checkpoint` file. The `SEMISUPNET.DINO_BBONE_MODEL` parameter initializes the ViT model and must match the size of the checkpoint for parameter loading. Generation supports one or more GPUs; Detectron2's inference sampler assigns every image to exactly one rank and rank 0 validates the merged artifact before saving it.
 ```shell
-python train_net.py\
-      --num-gpus 1\
+CUDA_VISIBLE_DEVICES=0,1,2,3 python train_net.py\
+      --num-gpus 4\
       --resume\
       --gen-labels\
-      --config configs/vit_labeller.yaml\
+      --config-file configs/vit_labeller.yaml\
       OUTPUT_DIR output/dino_label/test_vitl\
       DATASETS.TEST '("BDD_day_train",)'\
       SEMISUPNET.DINO_BBONE_MODEL dinov2_vitl14
 ```
+`--num-gpus` must not exceed the number of entries in `CUDA_VISIBLE_DEVICES`. The visible physical GPUs are remapped to logical devices `cuda:0..N-1`, so keep `MODEL.DEVICE` set to `cuda` rather than a physical device number. Every rank must be able to read the same complete checkpoint; generation now verifies that the loaded teacher state is identical across ranks. The saved pickle is rejected if predictions are missing or if an `image_id` is duplicated. Multi-GPU and single-GPU inference should be semantically equivalent, although CUDA floating-point and NMS boundary cases may not be bitwise identical.
+
+For a single GPU, use `CUDA_VISIBLE_DEVICES=0` with `--num-gpus 1`.
 
 - Run `DINO Teacher` on the desired target domain. You may have to specify the correct path to the labeller annotations.
 ```shell
