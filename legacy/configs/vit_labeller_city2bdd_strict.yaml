@@ -1,0 +1,12 @@
+_BASE_: "./vit_labeller_ets_expert.yaml"
+INPUT:
+  MIN_SIZE_TRAIN: (592,)
+MODEL:
+  ROI_HEADS:
+    NUM_CLASSES: 7
+SOLVER:
+  MAX_ITER: 40000
+DATASETS:
+  TRAIN_LABEL: ("cityscapes_fine_instance_seg_train_city2bdd",)
+  TRAIN_UNLABEL: ("cityscapes_fine_instance_seg_train_city2bdd",)
+  TEST: ("BDD_day_val_city2bdd",)

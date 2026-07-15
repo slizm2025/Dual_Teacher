@@ -90,6 +90,10 @@ def fuse_matched_pair(
     use_soft_label: bool = True,
     class_mode: str = "soft",
     class_discrepancy_eps: float = 0.15,
+    expert_score: Optional[torch.Tensor] = None,
+    expert_cls: Optional[torch.Tensor] = None,
+    teacher_score: Optional[torch.Tensor] = None,
+    teacher_cls: Optional[torch.Tensor] = None,
 ) -> FusedDetection:
     if class_mode not in {"soft", "epsilon"}:
         raise ValueError("class_mode must be 'soft' or 'epsilon'")
@@ -103,11 +107,18 @@ def fuse_matched_pair(
     expert_probs, teacher_probs = align_class_prob_widths(
         expert_probs, teacher_probs
     )
-    # Confidence must be read from the RAW probs before normalization: the
-    # pipeline stores one-hot * score rows, which normalization would collapse
-    # to a constant 1.0 and silently disable the confidence term of the weight.
-    expert_score, expert_cls = expert_probs.float().max(dim=-1)
-    teacher_score, teacher_cls = teacher_probs.float().max(dim=-1)
+    # Hard class and confidence come from the detector's assigned class/score
+    # when supplied. For a full class posterior, argmax(class_probs) can differ
+    # from the box's assigned class, so relying on it would corrupt stage-1
+    # (consistent/inconsistent split, fusion weight). They fall back to
+    # argmax(raw probs) for the legacy one-hot*score inputs, where the two
+    # coincide. class_probs is used only for the soft-label blend below.
+    raw_e_score, raw_e_cls = expert_probs.float().max(dim=-1)
+    raw_t_score, raw_t_cls = teacher_probs.float().max(dim=-1)
+    expert_score = raw_e_score if expert_score is None else expert_score.to(device).float()
+    expert_cls = raw_e_cls if expert_cls is None else expert_cls.to(device).long()
+    teacher_score = raw_t_score if teacher_score is None else teacher_score.to(device).float()
+    teacher_cls = raw_t_cls if teacher_cls is None else teacher_cls.to(device).long()
     expert_probs = _normalize_probs(expert_probs)
     teacher_probs = _normalize_probs(teacher_probs)
 
@@ -117,14 +128,17 @@ def fuse_matched_pair(
 
     fused_box = (expert_weight * expert_box.float() + teacher_weight * teacher_box.float()) / denom
     fused_probs = _normalize_probs(expert_weight * expert_probs + teacher_weight * teacher_probs)
-    fused_cls = fused_probs.max(dim=-1).indices
-    # Fused confidence is the weighted mean of the two RAW confidences, so it
-    # stays comparable with the unilateral thresholds.
+    # Fused confidence is the weighted mean of the two assigned confidences, so
+    # it stays comparable with the unilateral thresholds.
     fused_score = (expert_weight * expert_score + teacher_weight * teacher_score) / denom
     fused_quality = (expert_quality.float() * expert_weight + teacher_quality.float() * teacher_weight) / denom
 
     is_inconsistent = expert_cls != teacher_cls
-    if is_inconsistent and class_mode == "epsilon":
+    if not is_inconsistent:
+        # Stage 1: both models agree on the class; keep the fused box, hard label.
+        fused_cls = expert_cls
+        soft_probs = None
+    elif class_mode == "epsilon":
         # Paper Eq. (6): follow the teacher only when its confidence exceeds the
         # expert's by the discrepancy threshold epsilon, otherwise use the expert.
         if (teacher_score - expert_score).item() >= class_discrepancy_eps:
@@ -133,7 +147,9 @@ def fuse_matched_pair(
             fused_cls, fused_score = expert_cls, expert_score
         soft_probs = None
     else:
-        soft_probs = fused_probs if use_soft_label and is_inconsistent else None
+        # Stage 2: inconsistent class -> soft label from the blended posteriors.
+        fused_cls = fused_probs.max(dim=-1).indices
+        soft_probs = fused_probs if use_soft_label else None
     return FusedDetection(
         box=fused_box,
         hard_class=fused_cls.long(),
@@ -258,6 +274,10 @@ def build_collaborative_pseudo_labels(
                     use_soft_label=soft_inconsistent,
                     class_mode=class_mode,
                     class_discrepancy_eps=class_discrepancy_eps,
+                    expert_score=expert_scores[expert_idx],
+                    expert_cls=expert_classes[expert_idx],
+                    teacher_score=teacher_scores[teacher_idx],
+                    teacher_cls=teacher_classes[teacher_idx],
                 )
                 # Cross-model agreement lowers the confidence bar relative to
                 # the unilateral thresholds, but matched pairs of two weak

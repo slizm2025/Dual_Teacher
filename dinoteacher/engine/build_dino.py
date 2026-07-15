@@ -123,9 +123,9 @@ class DinoVitFeatureExtractor(Backbone):
     def forward(self, x):
         # the data loading defaults to BGR
         if self.is_BGR:
-            x = [torch.tensor(img['image'])[[2,1,0],:,:].float().to(device=next(self.encoder.parameters()).device) for img in x]
+            x = [torch.as_tensor(img['image'])[[2,1,0],:,:].float().to(device=next(self.encoder.parameters()).device) for img in x]
         else:
-            x = [torch.tensor(img['image']).float().to(device=next(self.encoder.parameters()).device) for img in x]
+            x = [torch.as_tensor(img['image']).float().to(device=next(self.encoder.parameters()).device) for img in x]
         x = ImageList.from_tensors(x, self.patch_size).tensor
         x = self.preprocessing(x)
         batch_size, _, height, width = x.size()

@@ -1,0 +1,15 @@
+# Main experiment: three-stage collaborative pseudo-label fusion on top of the
+# unmodified paper baseline. Only COLLAB_* keys may differ from the baseline.
+_BASE_: "./ets_city2bdd_baseline.yaml"
+SEMISUPNET:
+  COLLAB_TEACHER_UNILATERAL_THRESHOLD: 0.8
+  COLLAB_FUSION_ALPHA: 1.0
+  COLLAB_FUSION_BETA: 1.0
+  COLLAB_SOFT_INCONSISTENT: True
+  COLLAB_CLASS_MODE: "soft"
+  COLLAB_MATCHED_SCORE_THRESHOLD: 0.5
+  COLLAB_JITTER_QUALITY: True
+  COLLAB_JITTER_NUM: 5
+  COLLAB_JITTER_TOPK: 30
+  COLLAB_JITTER_POS_SIGMA: 0.06
+  COLLAB_JITTER_SCALE_SIGMA: 0.06

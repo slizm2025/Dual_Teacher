@@ -1,0 +1,4 @@
+_BASE_: "./vit_labeller_city2bdd_strict.yaml"
+INPUT:
+  MIN_SIZE_TRAIN: (592,)
+  MIN_SIZE_TEST: 592

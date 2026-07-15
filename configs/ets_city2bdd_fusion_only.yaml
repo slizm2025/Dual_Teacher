@@ -1,0 +1,8 @@
+# Ablation: three-stage collaborative fusion ONLY, with every alignment
+# strategy removed (ETJC prototype alignment off, DINO feature alignment off).
+# Explicitly non-baseline: contract mode "fusion_only_ablation".
+# Still uses the expert pseudo-label pkl for fusion; needs NO prototype artifact.
+_BASE_: "./ets_city2bdd_collab3stage.yaml"
+SEMISUPNET:
+  ETJC_ENABLE: False
+  USE_FEATURE_ALIGN: False

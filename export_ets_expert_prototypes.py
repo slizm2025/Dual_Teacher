@@ -92,11 +92,28 @@ def extract_records(cfg, model, dataset):
 
 
 def main(args):
-    if args.checkpoint_iteration != 20000:
-        raise ValueError("strict C->B expert prototypes require iteration 20000")
+    # The prototype-extraction iteration is a parameter (the official default is
+    # 20k, Table S7); it is recorded in the sidecar, not enforced here.
     if not checkpoint_has_prototype_head(args.checkpoint):
         raise RuntimeError("expert checkpoint is missing prototype_head weights")
     cfg = build_cfg(args)
+    if cfg.SEMISUPNET.BURN_UP_STEP >= cfg.SOLVER.MAX_ITER:
+        # [NEEDS VERIFICATION / BLOCKING for the full ETJC method] With burn-in
+        # >= max-iter the expert only ever runs source detection loss, so the
+        # prototype projection MLP receives no semantic gradient (only the DDP
+        # zero-anchor) and drifts under weight decay. These prototypes therefore
+        # come from an effectively untrained head. The paper says the expert's
+        # prototype network is "pre-trained on labeled source data" but does not
+        # disclose the objective, so none is invented here. Fusion-only runs do
+        # not use prototypes and are unaffected.
+        print(
+            "\n[WARNING] Expert BURN_UP_STEP ({}) >= MAX_ITER ({}): the prototype "
+            "projection head was never trained; exported prototypes reflect an "
+            "untrained MLP. The full ETJC method is NOT paper-faithful until the "
+            "expert prototype training objective is defined.\n".format(
+                cfg.SEMISUPNET.BURN_UP_STEP, cfg.SOLVER.MAX_ITER
+            )
+        )
     student = DINOTeacherTrainer.build_model(cfg)
     teacher = DINOTeacherTrainer.build_model(cfg)
     attach_prototype_head(student, cfg)

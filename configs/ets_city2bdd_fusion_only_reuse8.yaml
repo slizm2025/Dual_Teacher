@@ -1,0 +1,15 @@
+# Reuse ablation: three-stage fusion, NO alignment, DT-style 8-class profile.
+# Trains the full 8-class Cityscapes source and evaluates the 7 shared BDD
+# classes (COCO averages over present categories). Deviates from the paper's
+# "seven shared classes" C->B source, but lets an EXISTING 8-class labeller and
+# its BDD pseudo labels be reused (no regeneration, no prototypes, no sidecars).
+_BASE_: "./ets_city2bdd_fusion_only.yaml"
+MODEL:
+  ROI_HEADS:
+    NUM_CLASSES: 8
+DATASETS:
+  TRAIN_LABEL: ("cityscapes_fine_instance_seg_train",)
+  TRAIN_UNLABEL: ("BDD_day_train",)
+  TEST: ("BDD_day_val",)
+SEMISUPNET:
+  STRICT_PROVENANCE: False

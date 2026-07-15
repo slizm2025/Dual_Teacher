@@ -1,0 +1,29 @@
+# Frozen DINOv3 ViT-H+ expert for Cityscapes -> BDD100k: 592px, seven shared
+# classes, 40k iterations (Table S7). Prototype MLP is attached and saved in
+# checkpoints; prototypes are exported offline from the 20k checkpoint.
+_BASE_: "./vit_labeller.yaml"
+INPUT:
+  MIN_SIZE_TRAIN: (592,)
+  MIN_SIZE_TEST: 592
+MODEL:
+  ROI_HEADS:
+    NUM_CLASSES: 7
+SOLVER:
+  MAX_ITER: 40000
+DATASETS:
+  TRAIN_LABEL: ("cityscapes_fine_instance_seg_train_city2bdd",)
+  TRAIN_UNLABEL: ("cityscapes_fine_instance_seg_train_city2bdd",)
+  TEST: ("BDD_day_val_city2bdd",)
+SEMISUPNET:
+  BBOX_THRESHOLD: 0.8
+  BURN_UP_STEP: 100000
+  EMA_KEEP_RATE: 0.9996
+  UNSUP_LOSS_WEIGHT: 0.0
+  SUP_LOSS_WEIGHT: 1.0
+  DINO_BBONE_MODEL: "dinov3_vith16plus"
+  DINO_BBONE_LR_SCALE: 0.0
+  DINO_BBONE_PATCH_SIZE: 16
+  ETJC_ENABLE: True
+  ETJC_PROTO_DIM: 128
+  ETJC_PROTO_HIDDEN_DIM: 256
+  ETJC_PROTO_MOMENTUM: 0.999

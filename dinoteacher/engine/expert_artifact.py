@@ -68,26 +68,41 @@ def load_artifact(path, map_location="cpu"):
     return ExpertPrototypeArtifact(**state)
 
 
-def validate_artifact(artifact, dataset, iteration, num_classes, prototype_dim):
-    expected = {
-        "artifact_version": ARTIFACT_VERSION,
-        "dataset": dataset,
-        "checkpoint_iteration": iteration,
-        "num_classes": num_classes,
-        "prototype_dim": prototype_dim,
-        "frozen": True,
-    }
+def validate_artifact_structure(artifact, num_classes, prototype_dim):
+    """Structural checks that must pass for the bank to load and align: schema
+    version and the class/dimension shapes (compared against the model's actual
+    NUM_CLASSES / ETJC_PROTO_DIM). Raises on mismatch."""
     errors = []
-    for field, expected_value in expected.items():
-        actual = getattr(artifact, field)
-        if actual != expected_value:
-            errors.append("{}={!r} (expected {!r})".format(field, actual, expected_value))
+    if artifact.artifact_version != ARTIFACT_VERSION:
+        errors.append(
+            "artifact_version={!r} (incompatible with {!r})".format(
+                artifact.artifact_version, ARTIFACT_VERSION
+            )
+        )
+    if artifact.num_classes != num_classes:
+        errors.append("num_classes={!r} (model expects {!r})".format(artifact.num_classes, num_classes))
+    if artifact.prototype_dim != prototype_dim:
+        errors.append(
+            "prototype_dim={!r} (model expects {!r})".format(artifact.prototype_dim, prototype_dim)
+        )
     if artifact.prototypes.shape != (num_classes, prototype_dim):
         errors.append("invalid prototype shape {}".format(tuple(artifact.prototypes.shape)))
     if artifact.confidence.shape != (num_classes,):
         errors.append("invalid confidence shape {}".format(tuple(artifact.confidence.shape)))
     if errors:
-        raise ValueError("expert prototype artifact mismatch: " + "; ".join(errors))
+        raise ValueError("expert prototype artifact structure mismatch: " + "; ".join(errors))
+
+
+def diff_artifact_reference(artifact, dataset, iteration):
+    """Diagnostic comparison against the official-default dataset/iteration and
+    the expected frozen state. Returns [(field, actual, expected), ...]; the
+    caller reports these, they do not block."""
+    reference = {"dataset": dataset, "checkpoint_iteration": iteration, "frozen": True}
+    return [
+        (field, getattr(artifact, field), expected)
+        for field, expected in reference.items()
+        if getattr(artifact, field) != expected
+    ]
 
 
 def artifact_bank(artifact, device):

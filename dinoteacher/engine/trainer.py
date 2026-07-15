@@ -102,7 +102,7 @@ class DINOTeacherTrainer(DefaultTrainer):
             self.student_align_feat = {}
             student_align_dim = model.backbone._out_feature_channels[cfg.SEMISUPNET.FEATURE_ALIGN_LAYER]
             model.align_teacher = DinoVitFeatureExtractor(cfg, model_name=cfg.SEMISUPNET.ALIGN_MODEL, normalize_feature=cfg.SEMISUPNET.ALIGN_HEAD_NORMALIZE).eval()
-            teacher_align_dim = [*model.align_teacher.modules()][-2].normalized_shape[0]
+            teacher_align_dim = model.align_teacher.embed_dim
             model.align_student_head = TeacherStudentAlignHead(cfg, student_align_dim, teacher_align_dim, normalize_feature=model.align_teacher.normalize_feature)
             self._register_input_hook_feat_align(model, 'proposal_generator')
 
@@ -220,7 +220,6 @@ class DINOTeacherTrainer(DefaultTrainer):
         Args:
             resume (bool): whether to do resume or not
         """
-        print('\n\n\n\n',self.cfg.MODEL.WEIGHTS,'\n\n\n\n')
         checkpoint = self.checkpointer.resume_or_load(
             self.cfg.MODEL.WEIGHTS, resume=resume
         )

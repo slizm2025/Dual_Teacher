@@ -1,0 +1,15 @@
+# Reuse variant of the main experiment: three-stage fusion + full ETJC, DT-style
+# 8-class profile. Deviates from the paper's "seven shared classes" C->B source.
+# Requires an existing 8-class expert prototype artifact (from the expert's 20k
+# checkpoint on BDD_day_train); if you do not have 8-class prototypes, use the
+# fusion_only_reuse8 config instead. Sidecar provenance is relaxed.
+_BASE_: "./ets_city2bdd_collab3stage.yaml"
+MODEL:
+  ROI_HEADS:
+    NUM_CLASSES: 8
+DATASETS:
+  TRAIN_LABEL: ("cityscapes_fine_instance_seg_train",)
+  TRAIN_UNLABEL: ("BDD_day_train",)
+  TEST: ("BDD_day_val",)
+SEMISUPNET:
+  STRICT_PROVENANCE: False

@@ -67,6 +67,13 @@ def add_dinoteacher_config(cfg):
     _C.SEMISUPNET.FEATURE_ALIGN_LOSS_WEIGHT = 1.0
     _C.SEMISUPNET.FEATURE_ALIGN_LOSS_WEIGHT_TARGET = 1.0
 
+    # Strict artifact provenance (sha256 sidecars binding pseudo labels/prototypes
+    # to their expert checkpoint). True = paper-faithful pipeline (7-class,
+    # regenerated artifacts). False = reuse externally generated artifacts (e.g.
+    # an existing 8-class labeller and BDD pseudo labels); the trainer then skips
+    # sidecar/score/width validation and logs a prominent non-baseline warning.
+    _C.SEMISUPNET.STRICT_PROVENANCE = True
+
     # DINO Teacher Labels
     _C.SEMISUPNET.LABELER_TARGET_PSEUDOGT = None
     _C.SEMISUPNET.LABELER_PSEUDOGT_SWAP = None

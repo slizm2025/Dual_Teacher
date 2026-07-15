@@ -105,6 +105,48 @@ def test_one_hot_score_rows_keep_real_confidence():
     assert abs(fused.score.item() - expected_score) < 1e-4
 
 
+def test_full_posterior_uses_assigned_class_not_argmax():
+    # class_probs is a full posterior whose argmax (1) differs from the box's
+    # assigned class (0). Stage-1 must use the assigned class/score, so this pair
+    # is consistent (both assigned class 0) and gets no soft label. class_probs
+    # is used only for the soft blend, never to pick the hard class here.
+    box = torch.tensor([0.0, 0.0, 10.0, 10.0])
+    expert_probs = torch.tensor([0.40, 0.45, 0.15])  # argmax = 1
+    teacher_probs = torch.tensor([0.50, 0.30, 0.20])  # argmax = 0
+    fused = fuse_matched_pair(
+        box,
+        box,
+        expert_probs,
+        teacher_probs,
+        expert_quality=torch.tensor(1.0),
+        teacher_quality=torch.tensor(1.0),
+        expert_score=torch.tensor(0.40),
+        expert_cls=torch.tensor(0),
+        teacher_score=torch.tensor(0.50),
+        teacher_cls=torch.tensor(0),
+    )
+    assert fused.hard_class.item() == 0
+    assert fused.soft_probs is None
+
+
+def test_fallback_without_assigned_class_uses_argmax():
+    # Backward compatibility: without an explicit class/score the argmax of
+    # class_probs is used, which is correct for the legacy one-hot*score rows.
+    box = torch.tensor([0.0, 0.0, 10.0, 10.0])
+    expert_probs = torch.tensor([0.40, 0.45, 0.15])  # argmax = 1
+    teacher_probs = torch.tensor([0.50, 0.30, 0.20])  # argmax = 0
+    fused = fuse_matched_pair(
+        box,
+        box,
+        expert_probs,
+        teacher_probs,
+        expert_quality=torch.tensor(1.0),
+        teacher_quality=torch.tensor(1.0),
+    )
+    # Differing argmax (1 vs 0) is treated as inconsistent -> soft label.
+    assert fused.soft_probs is not None
+
+
 def test_fusion_pads_mismatched_probability_widths():
     fused = fuse_matched_pair(
         expert_box=torch.tensor([0.0, 0.0, 10.0, 10.0]),

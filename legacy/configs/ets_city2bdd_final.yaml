@@ -1,0 +1,4 @@
+_BASE_: "./ets_city2bdd_collab3stage_strict.yaml"
+INPUT:
+  MIN_SIZE_TRAIN: (600,)
+  MIN_SIZE_TEST: 600

@@ -11,6 +11,7 @@ from adapteacher.engine.trainer import ATeacherTrainer, BaselineTrainer
 from dinoteacher import add_dinoteacher_config
 from dinoteacher.engine.trainer import DINOTeacherTrainer
 from dinoteacher.engine.gen_labels import test_and_gen
+from dinoteacher.engine.prototype_align import PrototypeNetwork
 
 # hacky way to register
 from adapteacher.modeling.meta_arch.rcnn import TwoStagePseudoLabGeneralizedRCNN, DAobjTwoStagePseudoLabGeneralizedRCNN
@@ -46,6 +47,21 @@ class StrictDetectionCheckpointer(DetectionCheckpointer):
         return incompatible
 
 
+def attach_prototype_heads(cfg, *models):
+    """ETJC training checkpoints carry prototype_head weights. Gen/eval builds
+    bare models, so attach matching heads or StrictDetectionCheckpointer
+    rejects the load over unexpected keys."""
+    if not cfg.SEMISUPNET.ETJC_ENABLE:
+        return
+    for model in models:
+        proto_in_dim = model.roi_heads.box_head.output_shape.channels
+        model.prototype_head = PrototypeNetwork(
+            proto_in_dim,
+            cfg.SEMISUPNET.ETJC_PROTO_HIDDEN_DIM,
+            cfg.SEMISUPNET.ETJC_PROTO_DIM,
+        ).to(model.device)
+
+
 def setup(args):
     """
     Create configs and perform basic setups.
@@ -77,6 +93,7 @@ def main(args):
         if cfg.SEMISUPNET.Trainer == "dinoteacher" or cfg.SEMISUPNET.Trainer == "adapteacher":
             model = Trainer.build_model(cfg)
             model_teacher = Trainer.build_model(cfg)
+            attach_prototype_heads(cfg, model, model_teacher)
             ensem_ts_model = EnsembleTSModel(model_teacher, model)
 
             StrictDetectionCheckpointer(
@@ -96,6 +113,7 @@ def main(args):
         if cfg.SEMISUPNET.Trainer == "dinoteacher" or cfg.SEMISUPNET.Trainer == "adapteacher":
             model = Trainer.build_model(cfg)
             model_teacher = Trainer.build_model(cfg)
+            attach_prototype_heads(cfg, model, model_teacher)
             ensem_ts_model = EnsembleTSModel(model_teacher, model)
 
             DetectionCheckpointer(

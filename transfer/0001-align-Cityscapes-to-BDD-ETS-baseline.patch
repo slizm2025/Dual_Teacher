@@ -1,0 +1,756 @@
+From 5511e8b11be517555fdf93912a68fabebf7e228b Mon Sep 17 00:00:00 2001
+From: slizm2025 <slizm2025@gmail>
+Date: Sun, 12 Jul 2026 11:07:10 +0800
+Subject: [PATCH] align Cityscapes to BDD ETS baseline
+
+---
+ configs/ets_city2bdd_strict.yaml          |  27 ++++
+ configs/vit_labeller_ets_expert.yaml      |  18 +++
+ dinoteacher/engine/city2bdd_contract.py   |  79 ++++++++++++
+ dinoteacher/engine/city2bdd_trainer.py    |  74 +++++++++++
+ dinoteacher/engine/expert_artifact.py     | 119 ++++++++++++++++++
+ docs/ETS_CITY2BDD_REMOTE.md               |  43 +++++++
+ export_ets_expert_prototypes.py           | 142 ++++++++++++++++++++++
+ run_ets_city2bdd.py                       |  26 ++++
+ scripts/export_ets_prototypes_city2bdd.sh |  14 +++
+ scripts/run_ets_city2bdd.sh               |  14 +++
+ scripts/train_ets_expert_city2bdd.sh      |   9 ++
+ tests/test_city2bdd_contract.py           |  25 ++++
+ tests/test_expert_artifact.py             |  51 ++++++++
+ 13 files changed, 641 insertions(+)
+ create mode 100644 configs/ets_city2bdd_strict.yaml
+ create mode 100644 configs/vit_labeller_ets_expert.yaml
+ create mode 100644 dinoteacher/engine/city2bdd_contract.py
+ create mode 100644 dinoteacher/engine/city2bdd_trainer.py
+ create mode 100644 dinoteacher/engine/expert_artifact.py
+ create mode 100644 docs/ETS_CITY2BDD_REMOTE.md
+ create mode 100644 export_ets_expert_prototypes.py
+ create mode 100644 run_ets_city2bdd.py
+ create mode 100644 scripts/export_ets_prototypes_city2bdd.sh
+ create mode 100644 scripts/run_ets_city2bdd.sh
+ create mode 100644 scripts/train_ets_expert_city2bdd.sh
+ create mode 100644 tests/test_city2bdd_contract.py
+ create mode 100644 tests/test_expert_artifact.py
+
+diff --git a/configs/ets_city2bdd_strict.yaml b/configs/ets_city2bdd_strict.yaml
+new file mode 100644
+index 0000000..89130cf
+--- /dev/null
++++ b/configs/ets_city2bdd_strict.yaml
+@@ -0,0 +1,27 @@
++_BASE_: "./vgg_city2bdd.yaml"
++INPUT:
++  MIN_SIZE_TRAIN: (600,)
++MODEL:
++  BACKBONE:
++    NAME: "build_vgg_backbone"
++  ROI_HEADS:
++    NUM_CLASSES: 8
++SOLVER:
++  MAX_ITER: 100000
++  BASE_LR: 0.04
++  IMG_PER_BATCH_LABEL: 8
++  IMG_PER_BATCH_UNLABEL: 8
++SEMISUPNET:
++  USE_FEATURE_ALIGN: False
++  BURN_UP_STEP: 20000
++  EMA_KEEP_RATE: 0.9996
++  BBOX_THRESHOLD: 0.8
++  COLLAB_TEACHER_UNILATERAL_THRESHOLD: 0.8
++  ETJC_ENABLE: True
++  ETJC_PROTO_DIM: 128
++  ETJC_PROTO_MOMENTUM: 0.999
++  ETJC_START_ITER: 25000
++  ETJC_EXPERT_FREEZE_ITER: 20000
++  ETJC_LOSS_WEIGHT_ES: 0.1
++  ETJC_LOSS_WEIGHT_TS: 1.0
++  ETJC_LOSS_WEIGHT_CD: 1.0
+diff --git a/configs/vit_labeller_ets_expert.yaml b/configs/vit_labeller_ets_expert.yaml
+new file mode 100644
+index 0000000..2f7025d
+--- /dev/null
++++ b/configs/vit_labeller_ets_expert.yaml
+@@ -0,0 +1,18 @@
++_BASE_: "./vit_labeller.yaml"
++INPUT:
++  MIN_SIZE_TRAIN: (592,)
++SOLVER:
++  MAX_ITER: 40000
++SEMISUPNET:
++  BBOX_THRESHOLD: 0.8
++  BURN_UP_STEP: 100000
++  EMA_KEEP_RATE: 0.9996
++  UNSUP_LOSS_WEIGHT: 0.0
++  SUP_LOSS_WEIGHT: 1.0
++  DINO_BBONE_MODEL: "dinov3_vith16plus"
++  DINO_BBONE_LR_SCALE: 0.0
++  DINO_BBONE_PATCH_SIZE: 16
++  ETJC_ENABLE: True
++  ETJC_PROTO_DIM: 128
++  ETJC_PROTO_HIDDEN_DIM: 256
++  ETJC_PROTO_MOMENTUM: 0.999
+diff --git a/dinoteacher/engine/city2bdd_contract.py b/dinoteacher/engine/city2bdd_contract.py
+new file mode 100644
+index 0000000..7fabbdb
+--- /dev/null
++++ b/dinoteacher/engine/city2bdd_contract.py
+@@ -0,0 +1,79 @@
++from enum import Enum
++from pathlib import Path
++
++import yaml
++
++
++STRICT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "configs" / "ets_city2bdd_strict.yaml"
++STRICT_KEYS = (
++    "INPUT.MIN_SIZE_TRAIN",
++    "MODEL.BACKBONE.NAME",
++    "MODEL.ROI_HEADS.NUM_CLASSES",
++    "SOLVER.BASE_LR",
++    "SOLVER.IMG_PER_BATCH_LABEL",
++    "SOLVER.IMG_PER_BATCH_UNLABEL",
++    "SOLVER.MAX_ITER",
++    "SEMISUPNET.BBOX_THRESHOLD",
++    "SEMISUPNET.BURN_UP_STEP",
++    "SEMISUPNET.EMA_KEEP_RATE",
++    "SEMISUPNET.ETJC_ENABLE",
++    "SEMISUPNET.ETJC_PROTO_DIM",
++    "SEMISUPNET.ETJC_PROTO_MOMENTUM",
++    "SEMISUPNET.ETJC_START_ITER",
++    "SEMISUPNET.ETJC_LOSS_WEIGHT_ES",
++    "SEMISUPNET.ETJC_LOSS_WEIGHT_TS",
++    "SEMISUPNET.ETJC_LOSS_WEIGHT_CD",
++    "SEMISUPNET.USE_FEATURE_ALIGN",
++)
++
++
++class TrainingStage(Enum):
++    BURN_IN = "burn_in"
++    MUTUAL_LEARNING = "mutual_learning"
++    PROTOTYPE_ALIGNMENT = "prototype_alignment"
++
++
++def training_stage(iteration, burn_in, align_start):
++    if iteration < burn_in:
++        return TrainingStage.BURN_IN
++    if iteration < align_start:
++        return TrainingStage.MUTUAL_LEARNING
++    return TrainingStage.PROTOTYPE_ALIGNMENT
++
++
++def _mapping_value(mapping, dotted_key):
++    value = mapping
++    for part in dotted_key.split("."):
++        value = value[part]
++    return value
++
++
++def _cfg_value(cfg, dotted_key):
++    value = cfg
++    for part in dotted_key.split("."):
++        value = getattr(value, part)
++    return value
++
++
++def load_strict_profile(path=STRICT_CONFIG_PATH):
++    with open(path, "r", encoding="utf-8") as stream:
++        document = yaml.safe_load(stream)
++    profile = {}
++    for key in STRICT_KEYS:
++        value = _mapping_value(document, key)
++        if key == "INPUT.MIN_SIZE_TRAIN" and isinstance(value, str):
++            value = tuple(int(item) for item in value.strip("() ").split(",") if item)
++        profile[key] = value
++    return profile
++
++
++def validate_strict_cfg(cfg, path=STRICT_CONFIG_PATH):
++    mismatches = []
++    for key, expected in load_strict_profile(path).items():
++        actual = _cfg_value(cfg, key)
++        if key == "INPUT.MIN_SIZE_TRAIN":
++            actual = tuple(actual)
++        if actual != expected:
++            mismatches.append("{}={!r} (expected {!r})".format(key, actual, expected))
++    if mismatches:
++        raise ValueError("C->B strict baseline mismatch: " + "; ".join(mismatches))
+diff --git a/dinoteacher/engine/city2bdd_trainer.py b/dinoteacher/engine/city2bdd_trainer.py
+new file mode 100644
+index 0000000..eff774b
+--- /dev/null
++++ b/dinoteacher/engine/city2bdd_trainer.py
+@@ -0,0 +1,74 @@
++import os
++
++import torch
++
++from dinoteacher.engine.city2bdd_contract import validate_strict_cfg
++from dinoteacher.engine.expert_artifact import (
++    PrototypeBanksCheckpoint,
++    artifact_bank,
++    load_artifact,
++    validate_artifact,
++)
++from dinoteacher.engine.trainer import DINOTeacherTrainer
++
++
++class ETSCityToBDDTrainer(DINOTeacherTrainer):
++    def __init__(self, cfg, wandb_run=None):
++        validate_strict_cfg(cfg)
++        prototype_path = cfg.SEMISUPNET.ETJC_EXPERT_PROTOTYPES
++        if not prototype_path or not os.path.isfile(prototype_path):
++            raise FileNotFoundError(
++                "strict C->B training requires SEMISUPNET.ETJC_EXPERT_PROTOTYPES"
++            )
++        super().__init__(cfg, wandb_run=wandb_run)
++        artifact = load_artifact(
++            prototype_path, map_location=torch.device(self.model_teacher.device)
++        )
++        validate_artifact(
++            artifact,
++            dataset="BDD_day_train",
++            iteration=20000,
++            num_classes=cfg.MODEL.ROI_HEADS.NUM_CLASSES,
++            prototype_dim=cfg.SEMISUPNET.ETJC_PROTO_DIM,
++        )
++        self.proto_banks["expert_tgt"] = artifact_bank(
++            artifact, torch.device(self.model_teacher.device)
++        )
++        self.prototype_banks_checkpoint = PrototypeBanksCheckpoint(self.proto_banks)
++        self.checkpointer.add_checkpointable(
++            "prototype_banks", self.prototype_banks_checkpoint
++        )
++        self._teacher_initialized = False
++        self._allow_teacher_ema = False
++
++    def resume_or_load(self, resume=True):
++        super().resume_or_load(resume=resume)
++        self._teacher_initialized = self.start_iter > self.cfg.SEMISUPNET.BURN_UP_STEP
++
++    def _update_teacher_model(self, keep_rate=0.9996):
++        if self._allow_teacher_ema:
++            super()._update_teacher_model(keep_rate)
++
++    def run_step_full_semisup(self):
++        burn_in = self.cfg.SEMISUPNET.BURN_UP_STEP
++        if self.iter >= burn_in and not self._teacher_initialized:
++            self._copy_main_model()
++            self._teacher_initialized = True
++        super().run_step_full_semisup()
++        if (
++            self.iter >= burn_in
++            and self._teacher_initialized
++            and self.iter % self.cfg.SEMISUPNET.TEACHER_UPDATE_ITER == 0
++        ):
++            self._allow_teacher_ema = True
++            try:
++                self._update_teacher_model(self.cfg.SEMISUPNET.EMA_KEEP_RATE)
++            finally:
++                self._allow_teacher_ema = False
++
++    def _etjc_losses(self, source_data, target_instances, teacher_dets, expert_labels):
++        if self.iter < self.cfg.SEMISUPNET.ETJC_START_ITER:
++            return {}
++        return super()._etjc_losses(
++            source_data, target_instances, teacher_dets, expert_labels
++        )
+diff --git a/dinoteacher/engine/expert_artifact.py b/dinoteacher/engine/expert_artifact.py
+new file mode 100644
+index 0000000..17e55ce
+--- /dev/null
++++ b/dinoteacher/engine/expert_artifact.py
+@@ -0,0 +1,119 @@
++from dataclasses import asdict, dataclass
++from pathlib import Path
++
++import torch
++
++from dinoteacher.engine.prototype_align import PrototypeBank
++
++
++ARTIFACT_VERSION = 1
++
++
++@dataclass(frozen=True)
++class ExpertConfigSummary:
++    backbone_name: str
++    num_classes: int
++    dino_model: str
++    prototype_dim: int
++
++
++@dataclass
++class ExpertPrototypeArtifact:
++    prototypes: torch.Tensor
++    confidence: torch.Tensor
++    frozen: bool
++    num_classes: int
++    prototype_dim: int
++    momentum: float
++    dataset: str
++    checkpoint_iteration: int
++    checkpoint_path: str
++    confidence_threshold: float
++    config: ExpertConfigSummary
++    artifact_version: int = ARTIFACT_VERSION
++
++
++def build_artifact(bank, dataset, checkpoint_iteration, checkpoint_path, threshold, config):
++    bank.freeze()
++    return ExpertPrototypeArtifact(
++        prototypes=bank.prototypes.detach().cpu(),
++        confidence=bank.confidence.detach().cpu(),
++        frozen=True,
++        num_classes=bank.num_classes,
++        prototype_dim=bank.dim,
++        momentum=bank.momentum,
++        dataset=dataset,
++        checkpoint_iteration=checkpoint_iteration,
++        checkpoint_path=str(checkpoint_path),
++        confidence_threshold=float(threshold),
++        config=config,
++    )
++
++
++def save_artifact(artifact, path):
++    path = Path(path)
++    path.parent.mkdir(parents=True, exist_ok=True)
++    state = asdict(artifact)
++    torch.save(state, str(path))
++
++
++def load_artifact(path, map_location="cpu"):
++    state = torch.load(path, map_location=map_location)
++    if not isinstance(state, dict):
++        raise ValueError("expert prototype artifact must contain a dictionary")
++    config = state.get("config")
++    if not isinstance(config, dict):
++        raise ValueError("expert prototype artifact is missing typed config metadata")
++    state["config"] = ExpertConfigSummary(**config)
++    return ExpertPrototypeArtifact(**state)
++
++
++def validate_artifact(artifact, dataset, iteration, num_classes, prototype_dim):
++    expected = {
++        "artifact_version": ARTIFACT_VERSION,
++        "dataset": dataset,
++        "checkpoint_iteration": iteration,
++        "num_classes": num_classes,
++        "prototype_dim": prototype_dim,
++        "frozen": True,
++    }
++    errors = []
++    for field, expected_value in expected.items():
++        actual = getattr(artifact, field)
++        if actual != expected_value:
++            errors.append("{}={!r} (expected {!r})".format(field, actual, expected_value))
++    if artifact.prototypes.shape != (num_classes, prototype_dim):
++        errors.append("invalid prototype shape {}".format(tuple(artifact.prototypes.shape)))
++    if artifact.confidence.shape != (num_classes,):
++        errors.append("invalid confidence shape {}".format(tuple(artifact.confidence.shape)))
++    if errors:
++        raise ValueError("expert prototype artifact mismatch: " + "; ".join(errors))
++
++
++def artifact_bank(artifact, device):
++    bank = PrototypeBank(
++        artifact.num_classes, artifact.prototype_dim, artifact.momentum, device
++    )
++    bank.load_state_dict(
++        {
++            "prototypes": artifact.prototypes,
++            "confidence": artifact.confidence,
++            "frozen": True,
++        }
++    )
++    return bank
++
++
++class PrototypeBanksCheckpoint:
++    def __init__(self, banks):
++        self.banks = banks
++
++    def state_dict(self):
++        return {name: bank.state_dict() for name, bank in self.banks.items()}
++
++    def load_state_dict(self, state):
++        missing = set(self.banks) - set(state)
++        if missing:
++            raise ValueError("checkpoint missing prototype banks: {}".format(sorted(missing)))
++        for name, bank in self.banks.items():
++            bank.load_state_dict(state[name])
+diff --git a/docs/ETS_CITY2BDD_REMOTE.md b/docs/ETS_CITY2BDD_REMOTE.md
+new file mode 100644
+index 0000000..0772d12
+--- /dev/null
++++ b/docs/ETS_CITY2BDD_REMOTE.md
+@@ -0,0 +1,43 @@
++# Cityscapes to BDD100k ETS alignment
++
++This workflow matches all disclosed non-fusion settings in Table S7 and
++Algorithm 1. The consistent, inconsistent, and unilateral pseudo-label fusion
++remains the sole intentional method deviation.
++
++## Workflow
++
++1. Run `scripts/train_ets_expert_city2bdd.sh` to train the frozen DINOv3 ViT-H+
++   expert for 40k iterations at 592-pixel input height. The existing 256-to-128
++   prototype MLP is attached and saved in checkpoints. The paper does not
++   disclose another expert-prototype objective, so none is invented.
++2. Run `scripts/export_ets_prototypes_city2bdd.sh` against the 20k checkpoint.
++   It rejects another iteration or a checkpoint without prototype weights,
++   filters at 0.8, applies 0.999 EMA in sorted image-id order, and writes a
++   frozen bank with typed reproducibility metadata.
++3. Generate BDD pseudo-labels from the expert's 40k checkpoint through the
++   existing `train_net.py --gen-labels` workflow.
++4. Set `EXPERT_PSEUDOGT` and `EXPERT_PROTOTYPES`, then run
++   `scripts/run_ets_city2bdd.sh`.
++
++`configs/ets_city2bdd_strict.yaml` is the sole numeric source for strict
++training. The validator reads it directly and checks every listed non-fusion
++key; `COLLAB_*` keys are excluded.
++
++Teacher parameters remain untouched during the first 20k source-only steps.
++At iteration 20k the teacher is copied from the student before ETCT inference;
++afterward teacher EMA runs only after the student optimizer step. ETJC losses
++start at iteration 25k. Prototype banks are checkpointables restored on resume.
++
++## Remote validation
++
++Run in the server environment containing PyTorch, Detectron2, CUDA, datasets,
++and weights:
++
++```bash
++pytest -q tests/test_collaborative_fusion.py tests/test_collaborative_labels.py \
++  tests/test_soft_label_loss.py tests/test_prototype_align.py
++python -m py_compile run_ets_city2bdd.py export_ets_expert_prototypes.py
++```
++
++Then smoke-test one batch at iterations 0, 20000, and 25000 before starting the
++full four-GPU job.
+diff --git a/export_ets_expert_prototypes.py b/export_ets_expert_prototypes.py
+new file mode 100644
+index 0000000..53c46a5
+--- /dev/null
++++ b/export_ets_expert_prototypes.py
+@@ -0,0 +1,142 @@
++#!/usr/bin/env python3
++
++import argparse
++import os
++
++import torch
++from detectron2.config import get_cfg
++from detectron2.data import build_detection_test_loader
++from detectron2.engine import launch
++from detectron2.structures import Boxes
++from detectron2.utils import comm
++
++from adapteacher.modeling.meta_arch.ts_ensemble import EnsembleTSModel
++from dinoteacher import add_dinoteacher_config
++from dinoteacher.checkpoint.detection_checkpoint import DetectionTSCheckpointer
++from dinoteacher.engine.expert_artifact import (
++    ExpertConfigSummary,
++    build_artifact,
++    save_artifact,
++)
++from dinoteacher.engine.prototype_align import PrototypeBank, PrototypeNetwork
++from dinoteacher.engine.trainer import DINOTeacherTrainer
++
++import dinoteacher.data.datasets.builtin  # noqa: F401
++from dinoteacher.modeling.meta_arch.dino_vit import build_dino_vit_backbone  # noqa: F401
++from dinoteacher.modeling.meta_arch.rcnn import DAobjTwoStagePseudoLabGeneralizedRCNN_shortcut  # noqa: F401
++from dinoteacher.modeling.roi_heads.roi_heads import SingleScaleROIHeadsPseudoLab  # noqa: F401
++
++
++def parse_args():
++    parser = argparse.ArgumentParser(description="Export strict ETS expert prototypes")
++    parser.add_argument("--config-file", required=True)
++    parser.add_argument("--checkpoint", required=True)
++    parser.add_argument("--output", required=True)
++    parser.add_argument("--dataset", default="BDD_day_train")
++    parser.add_argument("--checkpoint-iteration", type=int, default=20000)
++    parser.add_argument("--num-gpus", type=int, default=1)
++    parser.add_argument("opts", nargs=argparse.REMAINDER)
++    return parser.parse_args()
++
++
++def build_cfg(args):
++    cfg = get_cfg()
++    add_dinoteacher_config(cfg)
++    cfg.merge_from_file(args.config_file)
++    cfg.merge_from_list(args.opts)
++    cfg.DATASETS.TEST = (args.dataset,)
++    cfg.freeze()
++    return cfg
++
++
++def attach_prototype_head(model, cfg):
++    input_dim = model.roi_heads.box_head.output_shape.channels
++    model.prototype_head = PrototypeNetwork(
++        input_dim,
++        cfg.SEMISUPNET.ETJC_PROTO_HIDDEN_DIM,
++        cfg.SEMISUPNET.ETJC_PROTO_DIM,
++    ).to(torch.device(model.device))
++
++
++def checkpoint_has_prototype_head(path):
++    checkpoint = torch.load(path, map_location="cpu")
++    return any("prototype_head" in key for key in checkpoint.get("model", checkpoint))
++
++
++@torch.no_grad()
++def extract_records(cfg, model, dataset):
++    model.eval()
++    records = []
++    for inputs in build_detection_test_loader(cfg, dataset):
++        for input_item, output in zip(inputs, model(inputs)):
++            instances = output["instances"]
++            instances = instances[instances.scores >= cfg.SEMISUPNET.BBOX_THRESHOLD]
++            if not len(instances):
++                records.append((input_item["image_id"], None))
++                continue
++            images = model.preprocess_image([input_item])
++            features = model.backbone(images.tensor)
++            roi = model.roi_heads
++            pooled = roi.box_pooler(
++                [features[name] for name in roi.box_in_features],
++                [Boxes(instances.pred_boxes.tensor)],
++            )
++            projected = model.prototype_head(roi.box_head(pooled))
++            records.append(
++                (
++                    input_item["image_id"],
++                    (projected.cpu(), instances.scores.cpu(), instances.pred_classes.cpu()),
++                )
++            )
++    return records
++
++
++def main(args):
++    if args.checkpoint_iteration != 20000:
++        raise ValueError("strict C->B expert prototypes require iteration 20000")
++    if not checkpoint_has_prototype_head(args.checkpoint):
++        raise RuntimeError("expert checkpoint is missing prototype_head weights")
++    cfg = build_cfg(args)
++    student = DINOTeacherTrainer.build_model(cfg)
++    teacher = DINOTeacherTrainer.build_model(cfg)
++    attach_prototype_head(student, cfg)
++    attach_prototype_head(teacher, cfg)
++    ensemble = EnsembleTSModel(teacher, student)
++    incompatible = DetectionTSCheckpointer(ensemble).load(args.checkpoint)
++    if any("prototype_head" in key for key in getattr(incompatible, "missing_keys", [])):
++        raise RuntimeError("prototype_head weights did not load completely")
++    gathered = comm.gather(extract_records(cfg, ensemble.modelTeacher, args.dataset), dst=0)
++    if not comm.is_main_process():
++        return
++    records = sorted(
++        (record for rank_records in gathered for record in rank_records),
++        key=lambda record: str(record[0]),
++    )
++    bank = PrototypeBank(
++        cfg.MODEL.ROI_HEADS.NUM_CLASSES,
++        cfg.SEMISUPNET.ETJC_PROTO_DIM,
++        cfg.SEMISUPNET.ETJC_PROTO_MOMENTUM,
++    )
++    for _, payload in records:
++        if payload is not None:
++            bank.update(*payload)
++    config = ExpertConfigSummary(
++        backbone_name=cfg.MODEL.BACKBONE.NAME,
++        num_classes=cfg.MODEL.ROI_HEADS.NUM_CLASSES,
++        dino_model=cfg.SEMISUPNET.DINO_BBONE_MODEL,
++        prototype_dim=cfg.SEMISUPNET.ETJC_PROTO_DIM,
++    )
++    artifact = build_artifact(
++        bank,
++        args.dataset,
++        args.checkpoint_iteration,
++        os.path.abspath(args.checkpoint),
++        cfg.SEMISUPNET.BBOX_THRESHOLD,
++        config,
++    )
++    save_artifact(artifact, args.output)
++
++
++if __name__ == "__main__":
++    arguments = parse_args()
++    launch(main, arguments.num_gpus, args=(arguments,))
+diff --git a/run_ets_city2bdd.py b/run_ets_city2bdd.py
+new file mode 100644
+index 0000000..6c5c467
+--- /dev/null
++++ b/run_ets_city2bdd.py
+@@ -0,0 +1,26 @@
++#!/usr/bin/env python3
++
++from detectron2.engine import default_argument_parser, launch
++
++from train_net import setup
++from dinoteacher.engine.city2bdd_trainer import ETSCityToBDDTrainer
++
++
++def main(args):
++    cfg = setup(args)
++    trainer = ETSCityToBDDTrainer(cfg)
++    trainer.resume_or_load(resume=args.resume)
++    return trainer.train()
++
++
++if __name__ == "__main__":
++    arguments = default_argument_parser().parse_args()
++    print("Command Line Args:", arguments)
++    launch(
++        main,
++        arguments.num_gpus,
++        num_machines=arguments.num_machines,
++        machine_rank=arguments.machine_rank,
++        dist_url=arguments.dist_url,
++        args=(arguments,),
++    )
+diff --git a/scripts/export_ets_prototypes_city2bdd.sh b/scripts/export_ets_prototypes_city2bdd.sh
+new file mode 100644
+index 0000000..1451eff
+--- /dev/null
++++ b/scripts/export_ets_prototypes_city2bdd.sh
+@@ -0,0 +1,14 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++EXPERT_OUTPUT_DIR="${EXPERT_OUTPUT_DIR:-output/ets_expert/cityscapes_dinov3_hplus}"
++CHECKPOINT="${CHECKPOINT:-${EXPERT_OUTPUT_DIR}/model_0019999.pth}"
++OUTPUT="${OUTPUT:-${EXPERT_OUTPUT_DIR}/prototypes/BDD_day_train_iter20000.pt}"
++
++python export_ets_expert_prototypes.py \
++  --num-gpus 4 \
++  --config-file configs/vit_labeller_ets_expert.yaml \
++  --checkpoint "${CHECKPOINT}" \
++  --checkpoint-iteration 20000 \
++  --dataset BDD_day_train \
++  --output "${OUTPUT}"
+diff --git a/scripts/run_ets_city2bdd.sh b/scripts/run_ets_city2bdd.sh
+new file mode 100644
+index 0000000..78d3051
+--- /dev/null
++++ b/scripts/run_ets_city2bdd.sh
+@@ -0,0 +1,14 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++EXPERT_PSEUDOGT="${EXPERT_PSEUDOGT:?set the 40k expert pseudo-label pickle path}"
++EXPERT_PROTOTYPES="${EXPERT_PROTOTYPES:?set the 20k expert prototype artifact path}"
++OUTPUT_DIR="${OUTPUT_DIR:-output/ets/city2bdd_strict}"
++
++python run_ets_city2bdd.py \
++  --resume \
++  --num-gpus 4 \
++  --config-file configs/ets_city2bdd_strict.yaml \
++  OUTPUT_DIR "${OUTPUT_DIR}" \
++  SEMISUPNET.LABELER_TARGET_PSEUDOGT "${EXPERT_PSEUDOGT}" \
++  SEMISUPNET.ETJC_EXPERT_PROTOTYPES "${EXPERT_PROTOTYPES}"
+diff --git a/scripts/train_ets_expert_city2bdd.sh b/scripts/train_ets_expert_city2bdd.sh
+new file mode 100644
+index 0000000..2abcc7d
+--- /dev/null
++++ b/scripts/train_ets_expert_city2bdd.sh
+@@ -0,0 +1,9 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++OUTPUT_DIR="${OUTPUT_DIR:-output/ets_expert/cityscapes_dinov3_hplus}"
++
++python train_net.py \
++  --num-gpus 4 \
++  --config-file configs/vit_labeller_ets_expert.yaml \
++  OUTPUT_DIR "${OUTPUT_DIR}"
+diff --git a/tests/test_city2bdd_contract.py b/tests/test_city2bdd_contract.py
+new file mode 100644
+index 0000000..a8f43e6
+--- /dev/null
++++ b/tests/test_city2bdd_contract.py
+@@ -0,0 +1,25 @@
++from dinoteacher.engine.city2bdd_contract import (
++    TrainingStage,
++    load_strict_profile,
++    training_stage,
++)
++
++
++def test_table_s7_values_are_read_from_the_strict_config():
++    profile = load_strict_profile()
++
++    assert profile["INPUT.MIN_SIZE_TRAIN"] == (600,)
++    assert profile["MODEL.BACKBONE.NAME"] == "build_vgg_backbone"
++    assert profile["MODEL.ROI_HEADS.NUM_CLASSES"] == 8
++    assert profile["SOLVER.MAX_ITER"] == 100000
++    assert profile["SEMISUPNET.BURN_UP_STEP"] == 20000
++    assert profile["SEMISUPNET.ETJC_START_ITER"] == 25000
++    assert profile["SEMISUPNET.ETJC_LOSS_WEIGHT_ES"] == 0.1
++    assert not any("COLLAB_" in key for key in profile)
++
++
++def test_training_stage_boundaries():
++    assert training_stage(19999, 20000, 25000) is TrainingStage.BURN_IN
++    assert training_stage(20000, 20000, 25000) is TrainingStage.MUTUAL_LEARNING
++    assert training_stage(24999, 20000, 25000) is TrainingStage.MUTUAL_LEARNING
++    assert training_stage(25000, 20000, 25000) is TrainingStage.PROTOTYPE_ALIGNMENT
+diff --git a/tests/test_expert_artifact.py b/tests/test_expert_artifact.py
+new file mode 100644
+index 0000000..5bcba60
+--- /dev/null
++++ b/tests/test_expert_artifact.py
+@@ -0,0 +1,51 @@
++import pytest
++import torch
++
++from dinoteacher.engine.expert_artifact import (
++    ExpertConfigSummary,
++    PrototypeBanksCheckpoint,
++    build_artifact,
++    validate_artifact,
++)
++from dinoteacher.engine.prototype_align import PrototypeBank
++
++
++def test_artifact_is_frozen_and_records_reproducibility_metadata():
++    bank = PrototypeBank(8, 128, 0.999)
++    bank.update(torch.ones(1, 128), torch.tensor([0.8]), torch.tensor([0]))
++    config = ExpertConfigSummary("build_dino_vit_backbone", 8, "dinov3_vith16plus", 128)
++
++    artifact = build_artifact(
++        bank, "BDD_day_train", 20000, "model_0019999.pth", 0.8, config
++    )
++
++    validate_artifact(artifact, "BDD_day_train", 20000, 8, 128)
++    assert artifact.frozen is True
++    assert artifact.config == config
++
++
++def test_artifact_rejects_the_40k_checkpoint_for_prototypes():
++    bank = PrototypeBank(8, 128, 0.999)
++    config = ExpertConfigSummary("build_dino_vit_backbone", 8, "dinov3_vith16plus", 128)
++    artifact = build_artifact(bank, "BDD_day_train", 40000, "model_final.pth", 0.8, config)
++
++    with pytest.raises(ValueError, match="20000"):
++        validate_artifact(artifact, "BDD_day_train", 20000, 8, 128)
++
++
++def test_prototype_banks_round_trip_checkpoint_state():
++    source = {"student_tgt": PrototypeBank(2, 3, 0.9)}
++    source["student_tgt"].update(
++        torch.tensor([[1.0, 2.0, 3.0]]), torch.tensor([0.75]), torch.tensor([1])
++    )
++    state = PrototypeBanksCheckpoint(source).state_dict()
++    restored = {"student_tgt": PrototypeBank(2, 3, 0.9)}
++
++    PrototypeBanksCheckpoint(restored).load_state_dict(state)
++
++    torch.testing.assert_close(
++        restored["student_tgt"].prototypes, source["student_tgt"].prototypes
++    )
++    torch.testing.assert_close(
++        restored["student_tgt"].confidence, source["student_tgt"].confidence
++    )
+-- 
+2.55.0.windows.2
+

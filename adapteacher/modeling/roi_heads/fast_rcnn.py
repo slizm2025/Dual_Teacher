@@ -13,8 +13,8 @@ This is removed from the newer versions of detectron2, we add it back for compat
 We don't use focal loss in our code, but it is in the code for Adaptive Teacher.
 """
 from fvcore.nn import giou_loss, smooth_l1_loss
-from detectron2.layers import cat, cross_entropy, nonzero_tuple
-from detectron2.structures import Boxes
+from detectron2.layers import batched_nms, cat, cross_entropy, nonzero_tuple
+from detectron2.structures import Boxes, Instances
 from detectron2.utils.events import get_event_storage
 
 def _log_classification_stats(pred_logits, gt_classes, prefix="fast_rcnn"):
@@ -288,6 +288,60 @@ class FastRCNNSoftLabelOutputLayers(FastRCNNOutputLayers):
         losses = outputs.losses()
         loss_weight = getattr(self, "loss_weight", {})
         return {k: v * loss_weight.get(k, 1.0) for k, v in losses.items()}
+
+    def inference(self, predictions, proposals):
+        """Standard Fast R-CNN inference that additionally attaches the full
+        foreground class posterior of each kept box as ``class_probs`` [R, C].
+
+        The base implementation discards the softmax distribution after NMS,
+        keeping only the top-1 score. Collaborative pseudo-label fusion uses the
+        full posterior to build richer soft labels for matched-but-inconsistent
+        detections; stage-1 (box fusion) and stage-3 (thresholding) still read
+        the ``scores``/``pred_classes`` fields, so they are unaffected.
+        """
+        boxes = self.predict_boxes(predictions, proposals)
+        scores = self.predict_probs(predictions, proposals)
+        image_shapes = [x.image_size for x in proposals]
+        results = [
+            self._inference_single_image_with_probs(boxes_i, scores_i, shape_i)
+            for boxes_i, scores_i, shape_i in zip(boxes, scores, image_shapes)
+        ]
+        # The base ROI head unpacks (instances, kept_indices) and drops the
+        # second element; the full posterior already rides on the instances.
+        return results, None
+
+    def _inference_single_image_with_probs(self, boxes, scores, image_shape):
+        valid_mask = torch.isfinite(boxes).all(dim=1) & torch.isfinite(scores).all(dim=1)
+        if not valid_mask.all():
+            boxes = boxes[valid_mask]
+            scores = scores[valid_mask]
+        # Drop the background column; foreground posterior width == num_classes.
+        fg_probs = scores[:, :-1]
+        num_bbox_reg_classes = boxes.shape[1] // 4
+        boxes = Boxes(boxes.reshape(-1, 4))
+        boxes.clip(image_shape)
+        boxes = boxes.tensor.view(-1, num_bbox_reg_classes, 4)
+
+        filter_mask = fg_probs > self.test_score_thresh
+        filter_inds = filter_mask.nonzero()
+        if num_bbox_reg_classes == 1:
+            boxes = boxes[filter_inds[:, 0], 0]
+        else:
+            boxes = boxes[filter_mask]
+        kept_scores = fg_probs[filter_mask]
+
+        keep = batched_nms(boxes, kept_scores, filter_inds[:, 1], self.test_nms_thresh)
+        if self.test_topk_per_image >= 0:
+            keep = keep[: self.test_topk_per_image]
+        boxes, kept_scores, filter_inds = boxes[keep], kept_scores[keep], filter_inds[keep]
+
+        result = Instances(image_shape)
+        result.pred_boxes = Boxes(boxes)
+        result.scores = kept_scores
+        result.pred_classes = filter_inds[:, 1]
+        # Full foreground posterior of each kept box's proposal row [R, C].
+        result.class_probs = fg_probs[filter_inds[:, 0]]
+        return result
 
 
 # focal loss
