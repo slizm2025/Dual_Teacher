@@ -21,14 +21,12 @@ from detectron2.evaluation import (
 )
 from detectron2.structures import Instances
 from dinoteacher.engine.collaborative_fusion import pad_class_probs
-from dinoteacher.engine.prediction_merge import (
-    gather_predictions_in_chunks,
-    validate_rank_prediction_counts,
-    validate_and_sort_predictions,
-)
+from dinoteacher.engine.prediction_merge import gather_predictions_via_filesystem
 
 vit_dict = {384:'vits', 768:'vitb', 1024:'vitl', 1280:'vith16plus', 1536:'vitg'}
-PREDICTION_GATHER_CHUNK_SIZE = 256
+# Fast ranks can finish ~30–60+ minutes earlier than slow ranks on ViT-H.
+# Filesystem gather waits this long for every rank shard before failing.
+PREDICTION_GATHER_TIMEOUT_SEC = 6 * 60 * 60
 MODEL_HASH_CHUNK_BYTES = 16 * 1024 * 1024
 
 
@@ -128,7 +126,13 @@ def test_and_gen(
                 )
                 results[dataset_name] = {}
                 continue
-        results_i, predictions = inference_with_outputs(model, data_loader, evaluator, keep_predictions=True)
+        results_i, predictions = inference_with_outputs(
+            model,
+            data_loader,
+            evaluator,
+            keep_predictions=True,
+            output_dir=output_dir,
+        )
         results[dataset_name] = results_i
         if comm.is_main_process():
             assert isinstance(
@@ -136,9 +140,10 @@ def test_and_gen(
             ), "Evaluator must return a dict on the main process. Got {} instead.".format(
                 results_i
             )
-            logger.info("Evaluation results for {} in csv format:".format(dataset_name))
-            print_csv_format(results_i)
-        
+            if results_i:
+                logger.info("Evaluation results for {} in csv format:".format(dataset_name))
+                print_csv_format(results_i)
+
             if cfg.MODEL.BACKBONE.NAME == 'build_dino_vit_backbone':
                 dim = model.backbone.encoder.embed_dim
                 model_size = vit_dict[dim]
@@ -158,7 +163,11 @@ def test_and_gen(
 
 
 def inference_with_outputs(
-    model, data_loader, evaluator: Union[DatasetEvaluator, List[DatasetEvaluator], None], keep_predictions=True
+    model,
+    data_loader,
+    evaluator: Union[DatasetEvaluator, List[DatasetEvaluator], None],
+    keep_predictions=True,
+    output_dir=None,
 ):
     """
     Modified from detectron2.engine.defaults.inference_on_dataset
@@ -264,33 +273,37 @@ def inference_with_outputs(
         )
     )
 
-    results = evaluator.evaluate()
-    if results is not None:
-        results = copy.deepcopy(results)
-    # The evaluator has already produced its result. Release its prediction cache before
-    # gathering the second, richer pseudo-label representation on rank 0.
-    evaluator.reset()
-    # An evaluator may return None when not in main process.
-    # Replace it by an empty dict instead to make it easier for downstream code to handle
-    if results is None:
-        results = {}
     if keep_predictions:
-        validate_rank_prediction_counts(len(output_list), total, comm)
+        # Skip COCOEvaluator.evaluate(): its first collective is a barrier that
+        # historically killed fast ranks under the default 30-minute timeout.
+        # Also avoid Gloo all_gather/gather object collectives here for the same
+        # rank-skew reason; merge via per-rank shard files instead.
+        if output_dir is None:
+            raise ValueError("output_dir is required when keep_predictions=True")
         logger.info(
-            "Rank {} generated {} local predictions".format(
+            "Rank {} finished local inference ({} images); "
+            "skipping COCO evaluate() and gathering pseudo-labels via filesystem".format(
                 comm.get_rank(), len(output_list)
             )
         )
-        output_list = gather_predictions_in_chunks(
-            output_list, comm, PREDICTION_GATHER_CHUNK_SIZE
+        evaluator.reset()
+        results = {}
+        output_list = gather_predictions_via_filesystem(
+            output_list,
+            expected_local_count=total,
+            expected_total_count=expected_prediction_count,
+            output_dir=output_dir,
+            comm=comm,
+            timeout_sec=PREDICTION_GATHER_TIMEOUT_SEC,
+            logger=logger,
         )
-        if comm.is_main_process():
-            validate_and_sort_predictions(output_list, expected_prediction_count)
-            logger.info(
-                "Collected and validated {} unique predictions from {} ranks".format(
-                    len(output_list), num_devices
-                )
-            )
         return results, output_list
-    else:
-        return results, None
+
+    results = evaluator.evaluate()
+    if results is not None:
+        results = copy.deepcopy(results)
+    evaluator.reset()
+    # An evaluator may return None when not in main process.
+    if results is None:
+        results = {}
+    return results, None

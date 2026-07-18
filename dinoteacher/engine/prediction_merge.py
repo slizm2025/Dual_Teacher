@@ -1,3 +1,6 @@
+import os
+import pickle
+import time
 from collections import deque
 
 
@@ -91,3 +94,125 @@ def gather_predictions_in_chunks(local_predictions, comm, chunk_size):
                 merged_predictions.extend(rank_chunk)
 
     return merged_predictions if comm.is_main_process() else []
+
+
+def wait_for_path(path, timeout_sec, poll_sec=5.0):
+    """Poll until ``path`` exists or raise TimeoutError."""
+    if timeout_sec <= 0:
+        raise ValueError("timeout_sec must be positive")
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        if os.path.exists(path):
+            return path
+        time.sleep(poll_sec)
+    raise TimeoutError(
+        "timed out after {}s waiting for {}".format(int(timeout_sec), path)
+    )
+
+
+def shard_paths(shard_dir, rank):
+    """Return (prediction pickle path, done-marker path) for a rank."""
+    return (
+        os.path.join(shard_dir, "rank{:02d}.pkl".format(rank)),
+        os.path.join(shard_dir, "rank{:02d}.done".format(rank)),
+    )
+
+
+def write_prediction_shard(local_predictions, shard_dir, rank):
+    """Persist one rank's predictions and an atomic-ish completion marker."""
+    os.makedirs(shard_dir, exist_ok=True)
+    shard_path, done_path = shard_paths(shard_dir, rank)
+    tmp_shard = shard_path + ".tmp"
+    tmp_done = done_path + ".tmp"
+
+    with open(tmp_shard, "wb") as handle:
+        pickle.dump(local_predictions, handle, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(tmp_shard, shard_path)
+
+    with open(tmp_done, "w", encoding="ascii") as handle:
+        handle.write(str(len(local_predictions)))
+    os.replace(tmp_done, done_path)
+    return shard_path, done_path
+
+
+def merge_prediction_shards(shard_dir, world_size, expected_count, timeout_sec):
+    """Wait for every rank shard, then load/merge/validate on the caller."""
+    merged = []
+    for rank in range(world_size):
+        shard_path, done_path = shard_paths(shard_dir, rank)
+        wait_for_path(done_path, timeout_sec=timeout_sec)
+        with open(shard_path, "rb") as handle:
+            rank_predictions = pickle.load(handle)
+        with open(done_path, "r", encoding="ascii") as handle:
+            marked_count = int(handle.read().strip())
+        if marked_count != len(rank_predictions):
+            raise ValueError(
+                "rank {} done-marker count {} != loaded predictions {}".format(
+                    rank, marked_count, len(rank_predictions)
+                )
+            )
+        merged.extend(rank_predictions)
+
+    validate_and_sort_predictions(merged, expected_count)
+    merge_done = os.path.join(shard_dir, "merge.done")
+    tmp_done = merge_done + ".tmp"
+    with open(tmp_done, "w", encoding="ascii") as handle:
+        handle.write(str(len(merged)))
+    os.replace(tmp_done, merge_done)
+    return merged
+
+
+def gather_predictions_via_filesystem(
+    local_predictions,
+    expected_local_count,
+    expected_total_count,
+    output_dir,
+    comm,
+    timeout_sec,
+    logger=None,
+):
+    """
+    Merge multi-GPU pseudo-labels through the filesystem instead of Gloo/NCCL.
+
+    Fast ranks finish ViT-H shards tens of minutes earlier than slow ranks. The
+    default 30-minute object-collective timeout kills those waiters. Writing one
+    shard per rank and polling on rank 0 sidesteps process-group skew entirely.
+    """
+    if len(local_predictions) != expected_local_count:
+        raise ValueError(
+            "rank {} expected {} local predictions, got {}".format(
+                comm.get_rank(), expected_local_count, len(local_predictions)
+            )
+        )
+
+    shard_dir = os.path.join(output_dir, "predictions", "_shards")
+    rank = comm.get_rank()
+    world_size = comm.get_world_size()
+    shard_path, _ = write_prediction_shard(local_predictions, shard_dir, rank)
+    local_predictions.clear()
+
+    if logger is not None:
+        logger.info(
+            "Rank {} wrote {} predictions to {} (filesystem gather, timeout={}s)".format(
+                rank, expected_local_count, shard_path, int(timeout_sec)
+            )
+        )
+
+    merge_done = os.path.join(shard_dir, "merge.done")
+    if not comm.is_main_process():
+        wait_for_path(merge_done, timeout_sec=timeout_sec)
+        return []
+
+    merged = merge_prediction_shards(
+        shard_dir,
+        world_size=world_size,
+        expected_count=expected_total_count,
+        timeout_sec=timeout_sec,
+    )
+    if logger is not None:
+        logger.info(
+            "Merged and validated {} unique predictions from {} rank shards".format(
+                len(merged), world_size
+            )
+        )
+    return merged

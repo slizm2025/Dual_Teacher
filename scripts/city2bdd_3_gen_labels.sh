@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Step 3/4: generate BDD pseudo labels from the 40k expert checkpoint,
 # filter at 0.8, and sign the artifact with a provenance sidecar.
+#
+# Multi-GPU note: ranks finish inference at different times. run_city2bdd_expert.py
+# raises the process-group timeout to 6h so faster ranks can wait for slower ones
+# without the default 30-minute NCCL watchdog killing the job.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -17,9 +21,18 @@ GEN_OUTPUT_DIR="${GEN_OUTPUT_DIR:-${EXPERT_OUTPUT_DIR}/gen_labels_bdd7}"
 RAW_LABELS="${GEN_OUTPUT_DIR}/predictions/BDD_day_train_city2bdd_dino_anno_vith16plus.pkl"
 FILTERED_LABELS="${GEN_OUTPUT_DIR}/predictions/BDD_day_train_city2bdd_dino_anno_vith16plus_filtered08.pkl"
 
+# Make NCCL waits explicit; the actual process-group deadline is set in Python.
+export TORCH_NCCL_BLOCKING_WAIT="${TORCH_NCCL_BLOCKING_WAIT:-1}"
+
 if [[ -f "${GEN_OUTPUT_DIR}/last_checkpoint" ]]; then
   echo "ERROR: ${GEN_OUTPUT_DIR}/last_checkpoint would override MODEL.WEIGHTS" >&2
   exit 1
+fi
+
+# Drop incomplete multi-GPU shards from a previous interrupted gen-labels run.
+if [[ -d "${GEN_OUTPUT_DIR}/predictions/_shards" ]]; then
+  echo "Removing leftover shard dir: ${GEN_OUTPUT_DIR}/predictions/_shards"
+  rm -rf "${GEN_OUTPUT_DIR}/predictions/_shards"
 fi
 
 python run_city2bdd_expert.py \

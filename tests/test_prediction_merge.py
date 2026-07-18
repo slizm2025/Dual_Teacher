@@ -1,10 +1,15 @@
+import os
+
 import pytest
 
 from dinoteacher.engine.prediction_merge import (
     drain_in_chunks,
     gather_predictions_in_chunks,
+    gather_predictions_via_filesystem,
+    merge_prediction_shards,
     validate_rank_prediction_counts,
     validate_and_sort_predictions,
+    write_prediction_shard,
 )
 
 
@@ -133,3 +138,54 @@ def test_chunked_gather_uses_same_collective_count_for_uneven_ranks():
     assert root.gather_calls == non_root.gather_calls == 2
     assert non_root_result == []
     assert [item["image_id"] for item in merged] == [1, 2, 4, 3]
+
+
+class _FsComm:
+    def __init__(self, rank, world_size=2):
+        self._rank = rank
+        self._world_size = world_size
+
+    def get_rank(self):
+        return self._rank
+
+    def get_world_size(self):
+        return self._world_size
+
+    def is_main_process(self):
+        return self._rank == 0
+
+
+def test_filesystem_gather_merges_rank_shards(tmp_path):
+    rank0 = [
+        _prediction(1, "one.jpg"),
+        _prediction(3, "three.jpg"),
+    ]
+    rank1 = [_prediction(2, "two.jpg")]
+    output_dir = str(tmp_path)
+
+    # Non-main ranks only write shards; main rank waits for all shards then merges.
+    write_prediction_shard(list(rank1), os.path.join(output_dir, "predictions", "_shards"), 1)
+    merged = gather_predictions_via_filesystem(
+        list(rank0),
+        expected_local_count=2,
+        expected_total_count=3,
+        output_dir=output_dir,
+        comm=_FsComm(0),
+        timeout_sec=5,
+    )
+
+    assert [item["image_id"] for item in merged] == [1, 2, 3]
+    assert os.path.exists(
+        os.path.join(output_dir, "predictions", "_shards", "merge.done")
+    )
+
+
+def test_merge_prediction_shards_rejects_count_mismatch(tmp_path):
+    shard_dir = str(tmp_path)
+    write_prediction_shard([_prediction(1, "one.jpg")], shard_dir, 0)
+    write_prediction_shard([_prediction(2, "two.jpg")], shard_dir, 1)
+
+    with pytest.raises(ValueError, match="expected 3 predictions, got 2"):
+        merge_prediction_shards(
+            shard_dir, world_size=2, expected_count=3, timeout_sec=5
+        )
